@@ -23,6 +23,11 @@ _spec = importlib.util.spec_from_file_location(
 LP = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(LP)
 
+_lyspec = importlib.util.spec_from_file_location(
+    "layout", os.path.join(_HERE, "typer_kr", "layout.py"))
+LP_layout = importlib.util.module_from_spec(_lyspec)
+_lyspec.loader.exec_module(LP_layout)
+
 _pass = _fail = 0
 
 
@@ -2641,6 +2646,98 @@ _imp_after = {"M": {"C": {"keep": {"size": 9}}}}
 check("presetstore: an import that drops a preset bins it as well",
       [k for k, _c in PS.removed(_imp_before, _imp_after)]
       == [("M", "C", "lost")])
+
+# --- script comments: a note marks lines, not a page ----------------------
+# It used to be "one line -> that line, several lines -> the whole page", so a
+# note on three lines of a twelve-line page stood over all twelve.
+_cmspec = importlib.util.spec_from_file_location(
+    "comments", os.path.join(_HERE, "typer_kr", "comments.py"))
+CMT = importlib.util.module_from_spec(_cmspec)
+_cmspec.loader.exec_module(CMT)
+
+_pages = ["p1", "p1", "p1", "p1", "p2"]
+_one = CMT.Comment(id="1", text="just here", lines=[1])
+_many = CMT.Comment(id="2", text="these three", lines=[1, 2, 3])
+_gappy = CMT.Comment(id="3", text="across a gap", lines=[1, 3])
+
+check("comments: a note on one line shows on that line",
+      [c.id for c in CMT.for_unit([_one], 1, _pages)] == ["1"])
+check("comments: and nowhere else on its page",
+      CMT.for_unit([_one], 0, _pages) == []
+      and CMT.for_unit([_one], 2, _pages) == [])
+check("comments: a note on three lines shows on all three",
+      all(CMT.for_unit([_many], i, _pages) for i in (1, 2, 3)))
+check("comments: ...and not on the rest of the page",
+      CMT.for_unit([_many], 0, _pages) == []
+      and CMT.for_unit([_many], 4, _pages) == [])
+check("comments: a gap inside a note is inside it, so it does not blink",
+      bool(CMT.for_unit([_gappy], 2, _pages)))
+check("comments: before the first line there is nothing to show",
+      CMT.for_unit([_one], -1, _pages) == []
+      and CMT.for_unit([], 1, _pages) == [])
+check("comments: a note that matched nothing never shows",
+      CMT.for_unit([CMT.Comment(id="4", text="?", lines=[])], 1, _pages) == [])
+check("comments: scope names the two kinds for the label",
+      _one.scope == CMT.SCOPE_LINE and _many.scope == CMT.SCOPE_PAGE)
+
+# matches spread across the chapter are a phrase turning up twice, not one
+# anchor - and with a note spanning first-to-last, keeping them would stretch
+# it over everything in between
+check("comments: neighbours with a gap or two stay one anchor",
+      CMT._plausible([4, 5, 7]) == [4, 5, 7])
+check("comments: matches a chapter apart keep only the longest run",
+      CMT._plausible([2, 40, 41, 42]) == [40, 41, 42])
+check("comments: a tie goes to the first, where the quote was read",
+      CMT._plausible([3, 4, 60, 61]) == [3, 4])
+
+_units = ["Huh?", "I told you about the roof", "Huh?", "and the stairs",
+          "Huh?", "Huh?", "Huh?", "Huh?", "Huh?", "Huh?"]
+_c1 = CMT.Comment(id="a", text="n", quoted="Huh?")
+CMT.anchor_to_units([_c1], _units)
+check("comments: a quote that could be anywhere anchors nowhere",
+      _c1.lines == [])
+_solid = ["Huh?", "Huh?", "Huh?", "and the stairs"]
+_c1b = CMT.Comment(id="a2", text="n", quoted="Huh?")
+CMT.anchor_to_units([_c1b], _solid)
+check("comments: ...but a solid run of them is one anchor",
+      _c1b.lines == [0, 1, 2])
+_c2 = CMT.Comment(id="b", text="n", quoted="I told you about the roof")
+CMT.anchor_to_units([_c2], _units)
+check("comments: a quote that is one line anchors to it", _c2.lines == [1])
+_c3 = CMT.Comment(id="c", text="n",
+                  quoted="I told you about the roof / and the stairs")
+CMT.anchor_to_units([_c3], _units)
+check("comments: a quote over two lines anchors to both", _c3.lines == [1, 3])
+_c4 = CMT.Comment(id="d", text="n", quoted="nothing like this in the script")
+CMT.anchor_to_units([_c4], _units)
+check("comments: a quote that matches nothing keeps no anchor",
+      _c4.lines == [])
+
+# --- the room a shape really offers ---------------------------------------
+# A bounding box is not the room a balloon offers: its corners are outside
+# the balloon. Measured against 240 finished bubbles, fitting the text to
+# the bounding box comes out half again too big; fitting it to the largest
+# rectangle inside the balloon lands on the letterer's own size.
+check("inner_rect: a rectangle is already its own answer",
+      LP_layout.inner_rect(400, 300, "rect") == (400, 300))
+_rw, _rh = LP_layout.inner_rect(400, 300, "round")
+check("inner_rect: an ellipse gives back its inscribed rectangle",
+      abs(_rw - 400 / 2 ** 0.5) < 0.01 and abs(_rh - 300 / 2 ** 0.5) < 0.01)
+check("inner_rect: a silhouette that is all full width is the box",
+      LP_layout.inner_rect(400, 300, "round", [1.0] * 10) == (400, 300))
+# a bubble that is narrow at top and bottom: taking all ten bands means
+# taking the narrowest, so the answer is whichever trade is biggest
+_narrow = [0.4, 0.4, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 0.4, 0.4]
+_w, _h = LP_layout.inner_rect(100, 100, "round", _narrow)
+check("inner_rect: it trades width against height and takes the best",
+      abs(_w - 100.0) < 0.01 and abs(_h - 60.0) < 0.01)
+check("inner_rect: ...which beats taking the whole height",
+      _w * _h > 40.0 * 100.0)
+check("inner_rect: a row of nothing does not break it",
+      LP_layout.inner_rect(100, 100, "round", [1.0, 0.0, 1.0])[0] > 0)
+check("inner_rect: an empty box stays empty",
+      LP_layout.inner_rect(0, 0, "round", [1.0, 1.0]) == (0.0, 0.0))
+
 
 print("\n%d passed, %d failed" % (_pass, _fail))
 sys.exit(1 if _fail else 0)

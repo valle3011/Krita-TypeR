@@ -99,3 +99,67 @@ fails to offer the letterer's shape at all 11.4 % of the time against
 2.4 %. These are older chapters, in places lettered by somebody else -
 so they are the right thing to validate against and the wrong thing to
 tune on.
+
+## The second question: how big?
+
+The same pages answer "what size would a letterer have chosen", and that
+one needs the bubble as well as the lettering - the room a person was
+looking at when they picked a size.
+
+```bash
+# 1. the lettering, as above (ts_extract now records each page's path)
+python bench/ts_extract.py blocks.json "…/Ch. 90/TS" …
+
+# 2. which folder in each chapter really holds the CLEANED pages
+python bench/find_clean.py blocks.json cleanfolders.json
+
+# 3. the bubble each block went into
+python bench/bubble_extract.py blocks.json cleanfolders.json bubbles.json
+
+# 4. what a fit would have chosen, against what the person chose
+python bench/size_bench.py bubbles.json
+```
+
+**The folder names cannot be trusted.** `clean`, `CLRD`, `CLEAN`,
+`Cleaned` hold different things in different chapters: in some the raw
+with its Japanese still in it, in others the finished page with the
+English. `find_clean.py` asks the pages instead - wherever the English
+ended up, the raw has Japanese there and the finished page has English,
+so the folder with the least ink inside the lettering's own boxes is
+the cleaned one. Of the chapters whose layers TypeR named (85 and up),
+four came back genuinely clean: 87, 89, 90 and 96.
+
+The `.kra`'s own `mergedimage.png` is not a substitute. These pages are
+raws with text layers over them, so the bubbles in it are full of
+Japanese.
+
+**What it found**, over 240 blocks of two words or more:
+
+| the box the text is fitted to | person's size / fitted size |
+|---|---|
+| the bubble's bounding box, as a rectangle | 0.62 |
+| the bubble's bounding box, as an ellipse | 0.67 |
+| **the largest rectangle inside the bubble** | **1.00** |
+
+Fit to the bounding box and the answer is half again too big. Fit to the
+largest rectangle that fits inside the balloon and it is the size the
+letterer chose - the median ratio is 1.00, and it stays 1.00 for one
+word (n=68), for four to seven (n=102) and for eight to fifteen (n=60).
+
+Padding, the shape passed to the fitter and keeping the person's own
+line count all move the median around but none of them tightens the
+spread: it sits at about half the blocks within 15 % whatever is done,
+which says the rest is the person, not the model. Agreement does climb
+with how much text there is - 68 % within 15 % at eight words or more,
+against 30 % for a single word, where the size is a free choice.
+
+That is where `L.inner_rect` and TextShapR's **Auto size** come from.
+
+### What this one cannot say
+
+The bubbles are found by flooding the white a block sits in, on a page
+that was cleaned by hand. Two bubbles that touch come back as one, a
+balloon whose outline has a gap floods out onto the page (about a fifth
+of them, dropped), and the measurement is on a quarter-scale grid. The
+ranking of the three boxes is far too wide a gap to be an artefact of
+that; the 1.00 is not worth more than two decimal places.

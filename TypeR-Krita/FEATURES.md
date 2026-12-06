@@ -1024,6 +1024,46 @@ out of that walk: Drive localises it (`Meine Ablage` mounted as `My Drive`). If
 the index gives no single answer, TypeR asks for the document link instead —
 which needs no Drive client at all.
 
+**The notes hang off `_show_current`, not `_refresh_view`.** They used to
+hang off the latter, and `_on_table_select` — clicking a row, which is how
+a typesetter actually moves from line to line — sets the index and calls
+`_show_current` instead. So the line before's notes stayed up until
+something else happened to go through `_refresh_view` (Next, Previous, a
+reload). From the outside that reads as notes arriving too early, too late,
+or not leaving at all, which is exactly how it was reported. Every path
+that puts a line in front goes through `_show_current`, so that is where
+the refresh belongs; the batch run, which moves the index on its own, calls
+it directly. The panel is also only rebuilt when the notes themselves
+change: `setHtml` scrolls a long note back to the top, and a line is
+re-shown for all sorts of reasons that have nothing to do with its notes.
+
+**A note marks lines, not a page.** The rule used to be "one line → that
+line, several → the whole page", so a note on three lines of a twelve-line
+page stood over all twelve — reported as notes showing up too early and too
+late, which is exactly what that is. A note now shows from its first marked
+line to its last, gaps included: whatever the quote skipped in between (a
+page marker, a blank) is inside what the reader marked. One rule, and
+`for_unit`, `for_line` and `for_lines` all ask it through `covers()` instead
+of each having its own idea.
+
+**Which made the matcher's scatter dangerous.** `anchor_to_units` matches a
+comment's quoted text against the units by substring in either direction,
+with a three-character floor — so a note quoting `Huh?` matched every `Huh?`
+in the chapter. Under the old rule that made it a page note; under the span
+rule it would reach from the first to the last, i.e. everywhere.
+`_plausible` is the brake: a unit that *is* the quote wins outright, a few
+missing lines inside a stretch are fine (`MAX_GAP`), a wider spread keeps
+only the longest run of neighbours, and a scatter that still claims more
+than `MAX_SCATTER` lines without being solid is a common phrase and anchors
+nowhere. A solid run of any length is never capped — a note really can be
+anchored to a whole page of dialogue. Nothing beats a wrong anchor except no
+anchor, which is the rule the module already followed for a quote that
+matched nothing.
+
+The header says `line 5` or `lines 4–6` now, instead of "this line" / "this
+page". The reach is the one thing worth printing: it is the answer to "why
+is this still up, I have moved on".
+
 **The default is the export path, not OAuth** — deliberately. `drive.readonly` is
 a *restricted* scope: it needs an annual security audit and, unverified, caps the
 project at 100 users for its lifetime. A Google .docx export keeps the comments
@@ -1828,6 +1868,30 @@ The passes go on the outermost silhouette, so they hug the edge the reader
 sees and not the glyph hidden under the white outline. They are line layers
 like Shake, so SVG and the vector insert get real strokes.
 
+### The shadow had no switch
+
+Everything else in the SFX panel can be switched off: an outline has a box
+each, the decorations and the noise lines have an "off" in their list. The
+shadow could only be turned off by landing *two* sliders on exactly zero --
+and the offset rail holds 161 positions over -40..40 in a docker about
+110 px wide, so zero is one pixel of it and the half-step either side still
+draws a shadow.
+
+The model was never the problem, which is worth saying because it was the
+first place I looked: with both offsets at zero the scene holds no shadow
+layer at all (measured on the `pop` type: 24 shadow layers, then 0). So the
+fix is a switch, not a renderer change.
+
+It is derived, not stored. The box reads `shadow_dx or shadow_dy`, so a set
+saved before it existed -- or shared by somebody else -- says what it says
+and the box agrees with it; there is no new parameter to migrate and no way
+for the two to drift. Off remembers where the offsets were so back on is the
+same shadow rather than a default nobody chose, the way the docker's second
+outline toggle does it, and for the same reason: zero *is* off here, so
+something has to hold the number zero replaced. The colour and the extrusion
+grey out with it; the two offset rails never do, because they are the shadow
+and a slider going dead under the hand mid-drag is its own bug.
+
 ### Negative, a dakuten button and a caption
 
 Three small things the drawn lettering needed in practice.
@@ -1917,6 +1981,248 @@ asks for it once more:
 ```python
 Krita.instance().writeSetting("typer_kr", "greeted", "again")
 ```
+
+
+### Colour, pattern or gradient - one window
+
+The colour dialog is where somebody goes when they want the text to look
+different, and for a long time the only thing it could offer was a
+colour. The pattern generator was a window away, inside a panel most
+people never open, and the gradient was a checkbox inside that. Ctrl+Alt+C
+now opens a chooser with three tabs, and the rule is the only one that
+needs no explaining: **the tab you are on is the fill you get.** Nothing
+is combined - picking a colour drops the pattern and picking a pattern
+drops the colour, because a window that allowed both would only raise the
+question of which one wins.
+
+Neither half is rebuilt. The colour tab is Qt's own dialog with its
+buttons turned off and its window flag cleared, so it is the same picker
+down to the custom-colour row. The other two are `PatternGeneratorDialog`
+embedded twice with its gradient switch fixed - once off, once on -
+because a pattern and a gradient are the same controls answering a
+different question, and two panels that disagree about one checkbox are
+cheaper than a third implementation of both. `embed()` hides what only a
+window of its own needs, caps the preview (it set the height of every
+other tab, and a colour picker under 300 px of nothing looks broken), and
+takes the gradient-only "smooth" fade out of the pattern list.
+
+Two things had to be true before any of this meant anything.
+
+**The text fill had been switched off.** The preview skipped it on
+purpose - "patterns apply only to hand-made selections" - and neither of
+the two `insert_text_layer` calls ever passed `fill_pattern`, so a
+pattern fill for the text could not reach the canvas at all. The
+machinery was all there, down to `_insert_vector_clip_pattern`, with
+nothing connected to it. Both ends are wired now, and the fill the user
+picked by hand is deliberately outside the pattern *experiment* switch:
+it was asked for in so many words rather than turned on in a panel.
+
+**A gradient would have tiled.** For text the pattern is painted with
+`_scaled_pattern_brush`, which repeats - and a gradient is one picture of
+a fade, so repeating it is a stripe pattern, not a gradient. `_fill_brush`
+picks `_fit_pattern_brush` instead when the fill is stretched: the tile is
+laid over the text's own bounding box once, which is what makes "dark at
+one end, light at the other" mean the words. The flag rides along as
+`fill_stretch` through the preview, the raster insert and the vector-clip
+insert, which are the three places the fill is painted.
+
+A pattern or gradient fill cannot be a Krita vector paint, so the text
+comes in as pixels and stops being editable - the same as a pattern-filled
+or soft outline. Both tabs say so under the preview, which is worth
+knowing before the insert rather than after it.
+
+
+### TextShapR picks the size itself
+
+The cards were always fitted - `shape_candidates` has always returned the
+largest size each arrangement fits at - but the cap was "Max size" in the
+Type tab. Set it to the size you usually use and every roomy bubble gets
+exactly that and never more; set it high and it stops being a size you
+chose. So the cap now comes out of the bubble, and the button is on by
+default. Off, it is the old behaviour exactly.
+
+**The box is the whole point, and it is not the bounding box.** A
+balloon's corners are outside the balloon, and the largest size that fits
+a bounding box is a very different number from the largest size that fits
+the balloon in it. `L.inner_rect` takes the largest rectangle that fits
+inside the selection, read from the silhouette TextShapR already samples
+(`_sel_shape`'s twenty width fractions, largest-rectangle-in-a-histogram
+over them); without a silhouette a round selection falls back to the
+ellipse's own inscribed rectangle, `w/√2 × h/√2`.
+
+That is measured, not reasoned. Four chapters of the user's own series
+came back genuinely cleaned, which gives 240 dialogue blocks where both
+the bubble and the size a letterer settled on can be read - see
+`bench/README.md` for how. Fitted to the bubble's bounding box, the size
+comes out half again too big (the person's own size was 0.62 of it as a
+rectangle, 0.67 as an ellipse). Fitted to the largest rectangle inside
+the balloon: **1.00**, and it stays 1.00 for a single word as for
+fifteen.
+
+What the data would not give is a tighter rule. Padding, the shape handed
+to the fitter and keeping the person's own line count all shift the median
+and none of them tightens the spread - about half the blocks land within
+15 % whichever is chosen. Agreement rises with how much text there is (68
+% within 15 % at eight words or more, 30 % for a single word), which is
+what you would expect if the rest is the letterer rather than the model.
+So there is no fudge factor in the code: the fit into the right box is the
+answer, and the person still overrules it.
+
+**And it only runs when the selection says what the room is.** That is
+the part the first version got wrong, in the way these things get found:
+it was tried on a page and the lettering spilled over the balloon's
+sides. A rectangle dragged loosely round a balloon says "somewhere in
+here", not "fill this" — measured on the same 246 bubbles, fitting to
+that rectangle gives 0.62, half again too big, while an elliptical
+marquee on the balloon gives 0.88. So `_shaped()` lets the automatic
+size run for an elliptical or freehand selection (or one whose sampled
+silhouette is narrower anywhere than 0.92 of its box) and leaves a plain
+rectangle on the old "Max size" cap.
+
+Reading the balloon out of the page instead was tried twice and both
+ways dropped, which is worth recording so it is not tried a third time.
+A flood fill from the middle of the selection walks straight over the
+balloon's rim: at any grid coarse enough to run on every keystroke the
+rim is about one cell, and closing the mask so the lettering inside does
+not wall the flood in is exactly what bridges it. BubblR's own detector
+finds nothing in a selection-sized crop of a *cleaned* page — it wants
+text inside a balloon before it will call it one, and an empty balloon
+has none (1 found in 246).
+
+`AUTO_SIZE_MAX_PX` is a ceiling nothing in the measurements asked for. It
+is there for the case with no selection at all, where the "box" is the
+whole page.
+
+A size a caller passes by name still wins - that is the batch asking for a
+specific bubble - and Match still caps at the last inserted size, so a page
+stays even.
+
+
+### Where two SFX letters overlap
+
+Reported as a bug: with some fonts the white outlines "meet and cancel
+each other out", leaving white channels cutting through the black.
+
+They are not cancelling. Where two letters overlap, outline mode `letter`
+gives each letter its own stack - outline, then fill - and draws the
+stacks one after another, so the nearer letter's outline lands on top of
+the letter behind it. That is the cut-apart look American comics use, and
+it is what `letter` is for. `merged` draws every outline first and every
+fill after, and the group becomes one shape with one outline round it.
+
+It only shows up with some fonts because it needs letters that touch at
+all. A narrow font at normal spacing never overlaps; a wide or slanted
+comic font overlaps almost always, and so does anything with the spacing
+pulled negative.
+
+The dropdown has always been there (Giongo tab → `Konturen`). What was
+missing was a standing answer, because this is a habit rather than a
+per-word decision: **Setup → SFX: merge the outlines of overlapping
+letters** (`giongoOutlineMerged`, off by default) is what a new sound
+effect starts with. The dropdown still decides it for the word in hand,
+and flipping the setting applies it to the word on screen straight away -
+a preference that only promises something is hard to believe.
+
+`apply_type` now keeps `outline_mode` across a type switch, next to the
+seed and the pattern tile. No type sets it, so there was nothing to keep
+it for except putting the cut-apart look back behind the user's back.
+
+
+### Copying a screentone you can see
+
+A dot screen out of a real page was measured: the dots sit 11.3 px apart
+on the diagonal, which is a 16 px square grid with a dot at every corner
+and every centre, and the tone - the share of the paper the ink covers -
+is about 40 %.
+
+The generator could already draw exactly that grid. It is the one thing it
+has always been good at: `dots` puts a dot in the middle of the tile and a
+quarter at each corner, which *is* the 45 degree screen every printed tone
+uses. What it could not do was let you say so.
+
+Two reasons, both now gone.
+
+**`size` meant the radius.** For a stripe `size` is the stripe's width; for
+a checker it is the cell's width; for a dot it was the radius, so `size 8`
+drew a 16 px dot. Nothing said so. Anyone matching a tone they had measured
+typed in the number they measured and got a pattern twice as coarse, and
+from there it is guesswork. `size` is now the dot's width, like everywhere
+else, and the period is `size + gap`, like everywhere else. That screen is
+`dots`, size 8, gap 8.
+
+**Nothing said what came out.** The preview shows what a pattern looks
+like, which is no help at all when the question is whether it is *the same*
+pattern - two screens of different pitch at the same tone look alike at a
+glance, and the same screen at two tones does not. So the panel now prints
+the two numbers underneath: `Kachel 16 px - 39 % Ton`. Both are things you
+can measure off a page: the spacing with a ruler, the tone by eye against a
+tone chart.
+
+`imgfx.ink_fraction(img, fg, bg)` is the tone. Each pixel counts by how far
+it has travelled from the paper colour towards the ink, times its own
+opacity, so an antialiased dot edge counts as the half dot it is. Tiles
+over 64 px are sampled rather than read whole - it runs on every keystroke,
+and a percentage does not need a million pixels.
+
+What the generator still cannot draw is in the backlog, not here: tones at
+an angle other than 0/45/90, focus and speed lines, radial fades, cloud
+grain.
+
+
+### The patterns you already have, in front of the one you might build
+
+The pattern tab used to open on the generator: eight kinds, two numbers, a
+preview. That is right for somebody who wants a screentone that does not
+exist yet, and wrong for the commoner case - somebody who made that
+screentone last week. Those were two dialogs away behind a button in a
+panel most people never open, and nothing in the tab said they existed.
+
+So the tab opens on the shelf now (`patternlib_ui.PatternBrowser`), and
+the workshop is one button away:
+
+- **Patterns** - every pattern Krita has installed, read through
+  `Krita.instance().resources("pattern")`.
+- **Custom Pattern** - the ones you built, imported from a file, or cut
+  out of the canvas selection. Krita's own Custom Pattern makes a pattern
+  out of what is selected, and that is the quickest way to get a tone off
+  a page you are already looking at, so it is here too. The selection's
+  *box*, not its shape: a pattern is a rectangle that repeats, and a tile
+  with the outside of a lasso punched out would tile into a grid of holes.
+
+A name and size line on top, a search box, a preview beside the grid at
+the pattern's own scale (scaled-to-fit would lie about how coarse the
+tone is), and `Make your own pattern` swapping in the generator with a
+way back. Only your own can be deleted, and deleting takes it off the
+shelf without deleting the PNG - a style saved last month may still point
+at it.
+
+**Three to a row.** An icon view makes every cell as wide as its own
+label unless it is told otherwise, and Krita's own patterns are called
+things like `09b_drawed_CrossedLine.png` - two of those filled a row and
+the thumbnails were lost in a field of text. The cell width now comes
+from the room there is (`viewport / COLS`) and the name is cut to the
+cell. The whole name stays in the tooltip, and the search box still
+searches the whole name, not the cut one.
+
+Small tiles are **repeated** into their thumbnail rather than scaled up.
+A 16 px screentone blown up to 64 is a grey smudge, and a shelf of grey
+smudges tells you nothing; what tells two tones apart is the repeat.
+
+The browser knows nothing about Krita. Where patterns come from is passed
+in as five plain callables (`_pattern_sources()` in the docker), which is
+what lets the whole thing be built and clicked in a test with a handful
+of QImages and no Krita at all.
+
+The generator panel is two columns inside the tab - knobs left, picture
+right. Stacked, the preview got whatever height was left over after six
+rows of controls, which was never enough to tell one tone from another.
+It is the same widgets re-hung on a new frame by `_split_layout()`; the
+standalone window keeps its single column.
+
+One trap worth remembering: taking a widget out of a layout in PyQt hands
+ownership back to Python, so a widget nothing else refers to is deleted
+on the spot. `_split_layout` moves only the three boxes that are held as
+attributes and leaves the hidden button box where it is.
 
 
 ## Conventions

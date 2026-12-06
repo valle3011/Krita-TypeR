@@ -39,7 +39,8 @@ from ._qt import (Qt, pyqtSignal, QRectF, QEvent, QPoint, QPointF,
                           QMimeData, QTimer, QRect, QSize, QObject)
 from ._qt import (QColor, QFont, QFontMetricsF, QImage, QPainter,
                          QPainterPath, QBrush, QPen, QPixmap, QTextCursor, QDrag,
-                         QCursor, QKeySequence, QPolygonF, QIcon)
+                         QCursor, QKeySequence, QPolygonF, QIcon,
+                         QTransform)
 from ._qt import (
     QWidget, QVBoxLayout, QHBoxLayout, QGridLayout, QLabel, QPushButton,
     QPlainTextEdit, QSpinBox, QCheckBox, QFileDialog, QColorDialog,
@@ -93,7 +94,7 @@ from . import ai_backend as AB
 # Human-facing version number for this build (bump on releases).
 # Version scheme: a real feature update bumps the minor (1.7 → 1.8 → 1.9 →
 # 1.10 …); a pure bug-fix release bumps a third patch number (1.8 → 1.8.1 …).
-VERSION = "1.22.7"
+VERSION = "1.23"
 
 # BubblR (the AI bubble-detection tab) is still experimental and depends on the
 # external BubblR-AI model. It is LOCKED OFF in public releases: the tab is
@@ -863,8 +864,8 @@ LANG = {
                             "\u201cLoad script\u201d \u2014 it has the comments in it."),
         "g_export_cancel": "Cancel",
         "panel_comments": "Comments",
-        "cm_line": "this line",
-        "cm_page": "this page",
+        "cm_line_n": "line {n}",
+        "cm_lines_n": "lines {a}\u2013{b}",
         "st_loaded_c": "Loaded {name}: {n} lines, {c} comments.",
         "panel_tt_fonts": "Fonts per text type",
         "ttf_open": "Choose fonts \u2026",
@@ -1131,10 +1132,30 @@ LANG = {
         "patlib_saved": "Saved pattern: {name}",
         "patlib_empty": "No saved patterns yet — make one with “Generate…”.",
         "patlib_delete": "Delete",
+        "patlib_tab_krita": "Patterns",
+        "patlib_tab_custom": "Custom Pattern",
+        "patlib_make_own": "Make your own pattern",
+        "patlib_search": "Search",
+        "patlib_from_sel": "✥ From the selection",
+        "patlib_from_sel_name": "From the selection",
+        "patlib_import": "⭳ From a file…",
+        "patlib_nothing": "No pattern chosen",
+        "patlib_shape": "{name} ({w} × {h})",
+        "patlib_empty_custom": "Nothing of your own yet — build one, import "
+                               "one, or cut one out of the selection.",
+        "patlib_empty_krita": "Krita has no patterns installed.",
+        "patlib_back": "← Back to the patterns",
         "patgen_save": "★ Save to library…",
         "patgen_apply_sel": "▣ Fill the current selection",
         "patgen_gradient": "Gradient / screentone fade (dense → sparse)",
         "patgen_smooth": "Smooth colour",
+        "patgen_readout": "Tile {px} px · {ink} % ink",
+        "patgen_readout_grad": "Fade · {ink} % ink on average",
+        "patgen_size_tip": "How wide one feature is: the dot, the line, the "
+                           "checker cell.",
+        "patgen_gap_tip": "The empty space after it. Size + gap is how far "
+                          "apart two features sit — the number to match when "
+                          "you are copying a screentone off a page.",
         "panel_style_fill": "Pattern → selection",
         "fill_pattern_hint": "Pick or make a pattern, then select an area on the "
                              "canvas (e.g. your text) and click “Fill selection”.",
@@ -1157,6 +1178,12 @@ LANG = {
         "hyph_it": "Italiano",
         "insert_btn": "Insert translation  ⏎  (and go to next)",
         "color_dlg": "Choose text color",
+        "fill_dlg_title": "Text fill",
+        "fill_tab_color": "Color",
+        "fill_tab_pattern": "Pattern",
+        "fill_tab_gradient": "Gradient",
+        "fill_pixels_note": ("A pattern or gradient fill is inserted as "
+                             "pixels, not as an editable text layer."),
         "outline_color_dlg": "Choose outline color",
         "file_dlg": "Choose a script file",
         "file_filter": "Scripts (*.docx *.xlsx *.xlsm *.odt *.txt *.md *.pdf *.gdoc);;All files (*.*)",
@@ -1242,6 +1269,23 @@ LANG = {
         "shaper_live_tip": "Insert the picked shape onto the page as you select (replacing)",
         "shaper_best": "\u2605 Best",
         "shaper_best_tip": "Jump to the recommended arrangement (best-scoring shape)",
+        "shaper_size": "Auto size",
+        "shaper_size_tip": ("Take the size from the bubble instead of from "
+                            "\u201cMax size\u201d in the Type tab.\n\n"
+                            "It needs a selection that says what the room "
+                            "is: an elliptical or freehand marquee on the "
+                            "balloon. The size is then the largest one that "
+                            "fits the biggest rectangle inside it \u2014 not "
+                            "inside its bounding box, whose corners are "
+                            "outside the balloon. Measured against 246 "
+                            "finished bubbles, that lands at 0.88 of the "
+                            "size the letterer chose.\n\n"
+                            "A plain rectangle says nothing about where the "
+                            "balloon inside it ends: dragged loosely round "
+                            "one it gives a size 60 %% too big. So there "
+                            "\u201cMax size\u201d stays the cap, as before "
+                            "\u2014 and so it does when this is off."),
+        "shaper_size_rect": "Max",
         "shaper_match": "Match size",
         "shaper_match_tip": "Cap the size at the last inserted bubble, for a uniform page",
         "shaper_apply": "Apply",
@@ -1288,6 +1332,15 @@ LANG = {
                                  "copies. Off: every insert adds a new layer."),
         "st_replaced": "Replaced previous layer.",
         # optional character level for presets
+        "sfx_merge_chk": "SFX: merge the outlines of overlapping letters",
+        "sfx_merge_chk_tip": ("Off (default): where two letters overlap, the "
+                              "nearer one's outline cuts into the one behind "
+                              "— the look American comics use.\nOn: every "
+                              "outline is drawn first and every fill after, "
+                              "so the letters become one shape with one "
+                              "outline round it.\nThis sets what a new sound "
+                              "effect starts with; the Giongo tab's "
+                              "“Outlines” dropdown still decides it per word."),
         "presets_by_char": "Organize presets by character",
         "mainchar_btn": "Main characters …",
         "mainchar_hint": "Main characters sit at the top of the character and "
@@ -1983,8 +2036,8 @@ LANG = {
                             "mit \u201eSkript laden\u201c \u2014 die Kommentare sind darin."),
         "g_export_cancel": "Abbrechen",
         "panel_comments": "Kommentare",
-        "cm_line": "diese Zeile",
-        "cm_page": "diese Seite",
+        "cm_line_n": "Zeile {n}",
+        "cm_lines_n": "Zeilen {a}\u2013{b}",
         "st_loaded_c": "{name} geladen: {n} Zeilen, {c} Kommentare.",
         "panel_tt_fonts": "Schriften je Textart",
         "ttf_open": "Schriften w\u00e4hlen \u2026",
@@ -2258,6 +2311,19 @@ LANG = {
         "patlib_saved": "Muster gespeichert: {name}",
         "patlib_empty": "Noch keine gespeicherten Muster — mit „Erzeugen…“ anlegen.",
         "patlib_delete": "Löschen",
+        "patlib_tab_krita": "Muster",
+        "patlib_tab_custom": "Eigene Muster",
+        "patlib_make_own": "Eigenes Muster bauen",
+        "patlib_search": "Suchen",
+        "patlib_from_sel": "✥ Aus der Auswahl",
+        "patlib_from_sel_name": "Aus der Auswahl",
+        "patlib_import": "⭳ Aus einer Datei…",
+        "patlib_nothing": "Kein Muster gewählt",
+        "patlib_shape": "{name} ({w} × {h})",
+        "patlib_empty_custom": "Noch nichts Eigenes — bau eins, importier "
+                               "eins, oder schneid eins aus der Auswahl.",
+        "patlib_empty_krita": "Krita hat keine Muster installiert.",
+        "patlib_back": "← Zurück zu den Mustern",
         "patgen_save": "★ In Bibliothek speichern…",
         "patgen_apply_sel": "▣ Auf aktuelle Auswahl anwenden",
         "panel_style_fill": "Muster → Auswahl",
@@ -2288,6 +2354,13 @@ LANG = {
         "patgen_sparkle": "Funkeln (Sterne)",
         "patgen_gradient": "Verlauf / Raster-Verlauf (dicht → dünn)",
         "patgen_smooth": "Weicher Farbverlauf",
+        "patgen_readout": "Kachel {px} px · {ink} % Ton",
+        "patgen_readout_grad": "Verlauf · im Schnitt {ink} % Ton",
+        "patgen_size_tip": "Wie breit ein Element ist: der Punkt, die Linie, "
+                           "das Schachfeld.",
+        "patgen_gap_tip": "Der leere Platz danach. Größe + Abstand ist der "
+                          "Abstand von einem Element zum nächsten — die Zahl, "
+                          "die du abmisst, wenn du ein Raster nachbaust.",
         "auto": "Automatisch in Auswahl einpassen (Größe + Umbruch)",
         "auto_tip": "An: Auswahl als Sprechblase markieren, Font wählen – der Text bricht um und wird auf die größte passende Größe skaliert.\nAus: feste Größe, in der Bild-/Auswahlmitte.",
         "hyphenate": "Lange Wörter trennen",
@@ -2302,6 +2375,13 @@ LANG = {
         "hyph_it": "Italiano",
         "insert_btn": "Übersetzung einfügen  ⏎  (und zur nächsten)",
         "color_dlg": "Textfarbe wählen",
+        "fill_dlg_title": "Textf\u00fcllung",
+        "fill_tab_color": "Farbe",
+        "fill_tab_pattern": "Muster",
+        "fill_tab_gradient": "Verlauf",
+        "fill_pixels_note": ("Eine Muster- oder Verlaufsf\u00fcllung wird "
+                             "als Pixel eingef\u00fcgt, nicht als "
+                             "bearbeitbare Textebene."),
         "outline_color_dlg": "Konturfarbe wählen",
         "file_dlg": "Skript-Datei wählen",
         "file_filter": "Skripte (*.docx *.xlsx *.xlsm *.odt *.txt *.md *.pdf *.gdoc);;Alle Dateien (*.*)",
@@ -2492,6 +2572,26 @@ LANG = {
         "shaper_live_tip": "Gewählte Form beim Auswählen direkt auf die Seite einfügen (ersetzend)",
         "shaper_best": "\u2605 Bester",
         "shaper_best_tip": "Zur empfohlenen Anordnung springen (am besten bewertete Form)",
+        "shaper_size": "Auto-Gr\u00f6\u00dfe",
+        "shaper_size_tip": ("Die Gr\u00f6\u00dfe aus der Blase nehmen statt "
+                            "aus \u201eMax. Gr\u00f6\u00dfe\u201c im "
+                            "Type-Reiter.\n\nDaf\u00fcr muss die Auswahl "
+                            "sagen, wie viel Platz da ist: eine elliptische "
+                            "oder freih\u00e4ndige Auswahl auf der Blase. "
+                            "Genommen wird dann die gr\u00f6\u00dfte, die in "
+                            "das gr\u00f6\u00dfte Rechteck darin passt "
+                            "\u2014 nicht in deren umschlie\u00dfendes "
+                            "Rechteck, dessen Ecken au\u00dferhalb der Blase "
+                            "liegen. An 246 fertig gesetzten Blasen gemessen "
+                            "landet das bei 0,88 der Gr\u00f6\u00dfe, die "
+                            "der Setzer gew\u00e4hlt hat.\n\nEin einfaches "
+                            "Rechteck sagt nichts dar\u00fcber, wo die Blase "
+                            "darin aufh\u00f6rt: lose darum gezogen kommt "
+                            "eine Gr\u00f6\u00dfe heraus, die 60 %% zu "
+                            "gro\u00df ist. Dort bleibt \u201eMax. "
+                            "Gr\u00f6\u00dfe\u201c der Deckel wie bisher "
+                            "\u2014 und ebenso, wenn dies aus ist."),
+        "shaper_size_rect": "Max",
         "shaper_match": "Größe angleichen",
         "shaper_match_tip": "Größe auf die zuletzt eingefügte Blase deckeln (einheitliche Seite)",
         "shaper_apply": "Einfügen",
@@ -2543,6 +2643,16 @@ LANG = {
                                  "jedes Einfügen erzeugt eine neue Ebene."),
         "st_replaced": "Vorherige Ebene ersetzt.",
         # optional character level for presets
+        "sfx_merge_chk": "SFX: Konturen überlappender Zeichen zusammenfassen",
+        "sfx_merge_chk_tip": ("Aus (Standard): wo sich zwei Zeichen "
+                              "überlappen, schneidet die Kontur des vorderen "
+                              "in das Zeichen dahinter — der Look "
+                              "amerikanischer Comics.\nAn: erst alle "
+                              "Konturen, dann alle Füllungen, die Zeichen "
+                              "werden eine Form mit einer Kontur außen "
+                              "herum.\nDas legt fest, womit ein neuer "
+                              "Soundeffekt anfängt; das Feld „Konturen“ im "
+                              "Giongo-Tab entscheidet weiterhin pro Wort."),
         "presets_by_char": "Presets nach Charakteren gliedern",
         "mainchar_btn": "Hauptcharaktere …",
         "mainchar_hint": "Hauptcharaktere stehen ganz oben in der Charakter- "
@@ -3746,6 +3856,32 @@ def _scaled_pattern_brush(pattern_img, scale):
     return QBrush(pm)
 
 
+def _fit_pattern_brush(pattern_img, x, y, w, h):
+    """A QBrush that lays `pattern_img` over that box once, without tiling.
+
+    A gradient is one picture of a fade. Tiled, the fade starts over
+    every tile width, which is a stripe pattern and not a gradient. Laid
+    over the text's own bounding box it means what it looks like: dark
+    at one end of the words, light at the other.
+    """
+    iw = max(1, pattern_img.width())
+    ih = max(1, pattern_img.height())
+    brush = QBrush(QPixmap.fromImage(pattern_img))
+    t = QTransform()
+    t.translate(float(x), float(y))
+    t.scale(max(1.0, float(w)) / iw, max(1.0, float(h)) / ih)
+    brush.setTransform(t)
+    return brush
+
+
+def _fill_brush(pattern_img, scale, stretch, rect):
+    """The brush a pattern fill paints with: fitted when it is a gradient."""
+    if stretch:
+        return _fit_pattern_brush(pattern_img, rect.x(), rect.y(),
+                                  rect.width(), rect.height())
+    return _scaled_pattern_brush(pattern_img, scale)
+
+
 def presets_to_table(chars, header_of, default_char="(default)"):
     """Build a fonts MATRIX for ONE manga, like the user's own sheet: the first
     column is the character, then one column per purpose (preset name) used in
@@ -3781,7 +3917,7 @@ def _render_text_raster(text_lines, line_pos, block_start, font_px, family,
                         pattern_img, pattern_scale,
                         soft, soft_color, soft_px, soft_blur, soft_pattern,
                         fill_pattern=None, fill_scale=100,
-                        pattern_target="outline1"):
+                        pattern_target="outline1", fill_stretch=False):
     """Render the text block to an ARGB QImage for the raster insert path (used
     when the text and/or outline is pattern-filled and/or has a soft/blurred
     halo — none of those can be a Krita vector paint). Returns (img, ox, oy)
@@ -3861,7 +3997,8 @@ def _render_text_raster(text_lines, line_pos, block_start, font_px, family,
         pen.setCapStyle(Qt.PenCapStyle.RoundCap)
         p.strokePath(path, pen)
     if fill_pattern is not None and not fill_pattern.isNull():
-        p.fillPath(path, _scaled_pattern_brush(fill_pattern, fill_scale))
+        p.fillPath(path, _fill_brush(fill_pattern, fill_scale, fill_stretch,
+                                     path.boundingRect()))
     else:
         p.fillPath(path, QBrush(color))
     p.end()
@@ -3907,7 +4044,8 @@ def _paint_layer_from_image(doc, img, ox, oy, label):
 
 def _insert_vector_clip_pattern(doc, svg, label, text_lines, line_pos,
                                 block_start, font_px, family, line_h,
-                                bold, italic, fill_pattern, fill_scale):
+                                bold, italic, fill_pattern, fill_scale,
+                                fill_stretch=False):
     """Keep the text as an EDITABLE vector layer while still giving it a pattern
     fill: a group holds the vector text plus a raster pattern layer above it set
     to 'inherit alpha', so the pattern shows only over the letters. Returns the
@@ -3926,7 +4064,11 @@ def _insert_vector_clip_pattern(doc, svg, label, text_lines, line_pos,
     img = QImage(w, h, QImage.Format.Format_ARGB32)
     img.fill(0)
     p = QPainter(img)
-    p.fillRect(0, 0, w, h, _scaled_pattern_brush(fill_pattern, fill_scale))
+    if fill_stretch:
+        p.fillRect(0, 0, w, h,
+                   _fit_pattern_brush(fill_pattern, 0, 0, w, h))
+    else:
+        p.fillRect(0, 0, w, h, _scaled_pattern_brush(fill_pattern, fill_scale))
     p.end()
     img_w, img_h = doc.width(), doc.height()
     cx0, cy0 = max(0, ox), max(0, oy)
@@ -4306,7 +4448,8 @@ def insert_text_layer(line, font_family, font_px, color, auto_fit,
                       pattern_img=None, pattern_scale=100, soft=False,
                       soft_color=None, soft_px=0.0, soft_blur=0.0,
                       soft_pattern=False, fill_pattern=None, fill_scale=100,
-                      vector_clip=False, pattern_target="outline1"):
+                      vector_clip=False, pattern_target="outline1",
+                      fill_stretch=False):
     """Insert a single line of text as a text layer.
 
     auto_fit=True: the line is wrapped automatically, balanced and scaled to the
@@ -4508,7 +4651,7 @@ def insert_text_layer(line, font_family, font_px, color, auto_fit,
                 grp = _insert_vector_clip_pattern(
                     doc, svg_v, label, text_lines, line_pos, block_start,
                     font_px, font_family, line_h, bold, italic,
-                    fill_pattern, fill_scale)
+                    fill_pattern, fill_scale, fill_stretch)
             except Exception:                           # noqa: BLE001
                 grp = None
             if grp is not None:
@@ -4526,7 +4669,7 @@ def insert_text_layer(line, font_family, font_px, color, auto_fit,
                 soft, soft_color, soft_px, soft_blur,
                 (soft_pattern and has_pattern),
                 (fill_pattern if has_fill_pattern else None), fill_scale,
-                pattern_target)
+                pattern_target, fill_stretch)
             node = _paint_layer_from_image(doc, img, ox, oy, label)
         except Exception as exc:  # pragma: no cover - Krita-version dependent
             return False, "st_create_fail", {"exc": exc}
@@ -5098,7 +5241,18 @@ class TextPreview(QWidget):
                "outline_pattern_target": "outline1",
                "soft": False, "soft_px": 0.0, "soft_blur": 0.0,
                "soft_color": QColor(0, 0, 0), "soft_pattern": False,
-               "fill_pattern_img": None, "fill_scale": 100}
+               "fill_pattern_img": None, "fill_scale": 100,
+               "fill_stretch": False}
+        # The fill the user picked by hand comes first and is not part of the
+        # pattern experiment: it was asked for in so many words, through the
+        # fill chooser, rather than switched on in a panel.
+        try:
+            out["fill_pattern_img"] = d._ensure_fill_pattern_img()
+            out["fill_scale"] = d.fill_pattern_scale_spin.value()
+            out["fill_stretch"] = bool(getattr(d, "_fill_pattern_stretch",
+                                               False))
+        except Exception:                               # noqa: BLE001
+            pass
         if not (hasattr(d, "_patterns_on") and d._patterns_on()):
             return out                         # experiment off -> no pattern fx
         try:
@@ -5113,8 +5267,6 @@ class TextPreview(QWidget):
                 out["soft_blur"] = float(d.style_soft_blur_spin.value())
                 out["soft_color"] = QColor(d._style_soft_color)
                 out["soft_pattern"] = d.style_soft_pattern_chk.isChecked()
-            # the text itself is no longer auto pattern-filled (patterns apply
-            # only to hand-made selections), so no fill_pattern in the preview.
         except Exception:                               # noqa: BLE001
             pass
         return out
@@ -5464,8 +5616,9 @@ class TextPreview(QWidget):
             pen.setCapStyle(Qt.PenCapStyle.RoundCap)
             p.strokePath(path, pen)
         if fill_pat is not None:
-            p.fillPath(path, _scaled_pattern_brush(
-                fill_pat, o.get("fill_scale", 100) * scale))
+            p.fillPath(path, _fill_brush(
+                fill_pat, o.get("fill_scale", 100) * scale,
+                o.get("fill_stretch", False), path.boundingRect()))
         else:
             p.fillPath(path, QBrush(o["color"]))
         # a pattern fill replaces the colour of every glyph, so a per-word
@@ -5504,6 +5657,12 @@ def _paint_checker(p, w, h):
 # may shrink to before it is rejected. Not the docker's target size (size_spin),
 # which is the *maximum*; there is no separate minimum-size setting to route to.
 SHAPER_MIN_PX = 6
+
+#: the ceiling for the automatic size. Nothing in the measurements wanted
+#: one - the median ratio holds for a single word as it does for fifteen -
+#: but with no selection at all the "box" is the whole page, and lettering
+#: half a page high helps nobody.
+AUTO_SIZE_MAX_PX = 400
 
 
 class ShapeCard(QFrame):
@@ -5620,6 +5779,13 @@ class ShapeCard(QFrame):
         p.setFont(bf)
         p.drawText(self.rect().adjusted(0, 3, -6, 0),
                    Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignTop, str(self._index + 1))
+        # the size this arrangement would come out at. Which size you are
+        # getting was the one thing the cards never said, and it is the
+        # whole question as soon as the size is chosen for you.
+        p.setPen(QColor(0, 0, 0, 120))
+        p.drawText(self.rect().adjusted(0, 0, -6, -3),
+                   Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignBottom,
+                   "%d px" % int(round(self._cand.get("px") or 0)))
         if self._custom:                     # hand-edited arrangement
             p.setPen(QColor(0x2D, 0x8C, 0xEB))
             p.drawText(self.rect().adjusted(6, 3, 0, 0),
@@ -5680,6 +5846,17 @@ class TextShapRWidget(QWidget):
         self.live_btn.setToolTip(t("shaper_live_tip"))
         self.live_btn.toggled.connect(self._on_live_toggle)
         bar.addWidget(self.live_btn)
+        # the size out of the bubble rather than out of the Type tab's
+        # "Max size" - see _auto_px for what "out of the bubble" means
+        self.autosize_btn = QPushButton(t("shaper_size"))
+        self.autosize_btn.setCheckable(True)
+        # off to begin with: it only knows the room when the selection
+        # says what it is, and a rectangle - which is what people draw -
+        # does not. See _shaped.
+        self.autosize_btn.setChecked(False)
+        self.autosize_btn.setToolTip(t("shaper_size_tip"))
+        self.autosize_btn.toggled.connect(lambda *_a: self._reshuffle())
+        bar.addWidget(self.autosize_btn)
         # match: cap the size at the last inserted bubble for a uniform page
         self.match_btn = QPushButton(t("shaper_match"))
         self.match_btn.setCheckable(True)
@@ -5774,6 +5951,7 @@ class TextShapRWidget(QWidget):
         self._custom_index = 0         # the slot it was picked/edited in
         self._custom_hand = False      # True only for a hand-EDITED pin (badge)
         self._last_box = (1.0, 1.0)
+        self._last_cap = 0             # the size cap the cards were fitted to
         self._resize_timer = QTimer(self)
         self._resize_timer.setSingleShot(True)
         self._resize_timer.setInterval(120)
@@ -5930,6 +6108,87 @@ class TextShapRWidget(QWidget):
                 max_px = min(max_px, int(last))   # match neighbouring bubbles
         return measurer, mode, max_px
 
+    #: a silhouette whose narrowest band is at least this wide is a
+    #: rectangle for this purpose - nothing about it says where the
+    #: balloon inside it ends
+    _SHAPED_AT = 0.92
+
+    @classmethod
+    def _shaped(cls, sel_shape, sel_rows):
+        """Does the selection say what room there is?
+
+        An elliptical or freehand marquee describes the balloon, and
+        the largest rectangle inside it is the room: measured against
+        246 finished bubbles, the size that comes out is 0.88 of the
+        one the letterer chose.
+
+        A plain rectangle does not. Dragged loosely round a balloon -
+        which is how a rectangle gets drawn - it gives 0.62, half again
+        too big, and the lettering spills over the balloon's sides.
+        Reading the balloon out of the page was tried: a flood fill
+        walks straight over the rim at any scale cheap enough to run on
+        every keystroke, and BubblR's own detector wants text inside a
+        balloon, which a cleaned one has not got. So a rectangle keeps
+        the old cap - "Max size" - rather than a guess.
+        """
+        if sel_shape == "round" and not sel_rows:
+            return True
+        if not sel_rows:
+            return False
+        return min(sel_rows) < cls._SHAPED_AT
+
+    def _note_cap(self, auto, sel_shape, sel_rows):
+        """Write on the button where the size cap just came from.
+
+        Which size you are getting, and why, is the whole question once
+        the size is chosen for you - and "it did nothing" and "it chose
+        this" look identical from outside. So the button says: the size
+        when it decided one, "Max" when the selection told it nothing,
+        and nothing at all when it is switched off.
+        """
+        try:
+            name = self._docker._tr("shaper_size")
+            if not self.autosize_btn.isChecked():
+                self.autosize_btn.setText(name)
+            elif auto:
+                self.autosize_btn.setText("%s · %d px" % (name, auto))
+            elif not self._shaped(sel_shape, sel_rows):
+                self.autosize_btn.setText("%s · %s"
+                                          % (name, self._docker._tr(
+                                              "shaper_size_rect")))
+            else:
+                self.autosize_btn.setText(name)
+        except Exception:                                   # noqa: BLE001
+            pass
+
+    def _auto_px(self, clean, mask, measurer, box_w, box_h,
+                 sel_shape, sel_rows):
+        """The size the bubble itself asks for, or None.
+
+        The largest size the text fits at inside the biggest rectangle
+        that fits inside the selection. The bounding box is the wrong
+        room to measure: its corners are outside the balloon, and
+        fitting to it comes out half again too big (measured - see
+        L.inner_rect). The arrangement is free to use the balloon's
+        full shape afterwards; this only decides how big the letters
+        are.
+        """
+        d = self._docker
+        if not self._shaped(sel_shape, sel_rows):
+            return None             # see _shaped: a rectangle says nothing
+        iw, ih = L.inner_rect(box_w, box_h, sel_shape or "rect", sel_rows)
+        if iw < 4 or ih < 4:
+            return None
+        try:
+            px, _lines, _lh, _a, _d2, fitted = L.fit_text(
+                clean, measurer, iw, ih, AUTO_SIZE_MAX_PX, SHAPER_MIN_PX,
+                d.pad_spin.value() / 100.0, shape="rect", mask=mask,
+                hyphenate=self.hyph_btn.isChecked(),
+                lang=d._hyph_lang_for(clean))
+        except Exception:                                   # noqa: BLE001
+            return None
+        return px if (px and fitted) else None
+
     def candidates_for(self, clean, mask, box_w, box_h,
                        sel_shape=None, sel_rows=None, max_px=None, limit=10):
         """Ranked arrangements for `clean` in a box — no widgets touched.
@@ -5942,7 +6201,21 @@ class TextShapRWidget(QWidget):
         d = self._docker
         if not d.font_picker.currentFamily() or not clean.strip():
             return []
+        caller_px = max_px          # a size asked for by name wins over auto
         measurer, mode, max_px = self._fit_params(sel_shape, max_px)
+        self._last_cap = max_px     # what the cards were actually fitted to
+        auto = None
+        if caller_px is None and self.autosize_btn.isChecked():
+            auto = self._auto_px(clean, mask, measurer, box_w, box_h,
+                                 sel_shape, sel_rows)
+            if auto:
+                max_px = auto
+                last = getattr(d, "_last_insert_px", None)
+                if self.match_btn.isChecked() and last:
+                    max_px = min(max_px, int(last))   # a page stays even
+                self._last_cap = max_px
+        if caller_px is None:
+            self._note_cap(auto, sel_shape, sel_rows)
         try:
             return L.shape_candidates(
                 clean, measurer, box_w, box_h,
@@ -5988,14 +6261,17 @@ class TextShapRWidget(QWidget):
             self._custom_hand = False
 
         if family and clean.strip():
-            measurer, _mode, max_px = self._fit_params(sel_shape)
+            measurer, _mode, _cap = self._fit_params(sel_shape)
+            # No cap passed on purpose: one place decides it, and passing
+            # one here would read as "the caller means this size" and turn
+            # the automatic size off on the very path that draws the cards.
             self._cands = self.candidates_for(clean, mask, box_w, box_h,
-                                              sel_shape, sel_rows,
-                                              max_px=max_px, limit=10)
+                                              sel_shape, sel_rows, limit=10)
             # a hand-edited arrangement survives the re-fit as its own card
             if self._custom:
                 self._readd_custom(measurer, box_w, box_h,
-                                   d.pad_spin.value() / 100.0, max_px)
+                                   d.pad_spin.value() / 100.0,
+                                   self._last_cap)
 
         have = bool(self._cands)
         self._empty.setVisible(not have)
@@ -7052,6 +7328,11 @@ class TyperDocker(DockWidget):
         self.whatsnew_chk.setChecked(self._load_whatsnew_on())
         self.whatsnew_chk.toggled.connect(self._on_whatsnew_toggle)
         _sgl.addWidget(self.whatsnew_chk)
+        # SFX: do overlapping letters cut into each other, or merge?
+        self.sfx_merge_chk = QCheckBox()
+        self.sfx_merge_chk.setChecked(self._load_sfx_merge())
+        self.sfx_merge_chk.toggled.connect(self._on_sfx_merge_toggle)
+        _sgl.addWidget(self.sfx_merge_chk)
         # presets: with a character level (default) or one flat list per manga
         self.by_char_chk = QCheckBox()
         self.by_char_chk.setChecked(self._load_by_char())
@@ -8643,6 +8924,35 @@ class TyperDocker(DockWidget):
         except Exception:
             pass
 
+    # ---- SFX: what happens where two letters overlap ----------------------
+
+    def _load_sfx_merge(self):
+        """True = a new SFX starts with its outlines merged.
+
+        Where two letters overlap, the nearer one's outline is drawn over
+        the one behind by default - the cut-apart look American comics
+        use. Merged draws every outline first and every fill after, so
+        the group becomes one shape with one outline round it. Which of
+        the two somebody wants is a habit; the Giongo tab's own dropdown
+        still decides it per word.
+        """
+        try:
+            return Krita.instance().readSetting(
+                "typer_kr", "giongoOutlineMerged", "false") == "true"
+        except Exception:                               # noqa: BLE001
+            return False
+
+    def _on_sfx_merge_toggle(self, checked):
+        try:
+            Krita.instance().writeSetting(
+                "typer_kr", "giongoOutlineMerged",
+                "true" if checked else "false")
+        except Exception:                               # noqa: BLE001
+            pass
+        panel = getattr(self, "giongo_panel", None)
+        if panel is not None:               # show it, don't just promise it
+            panel.use_merged_outlines(bool(checked))
+
     # ---- preset mode: with a character level, or one flat list per manga ----
 
     def _load_by_char(self):
@@ -9116,6 +9426,8 @@ class TyperDocker(DockWidget):
         self.update_chk.setToolTip(t("update_chk_tip"))
         self.whatsnew_chk.setText(t("whatsnew_chk"))
         self.whatsnew_chk.setToolTip(t("whatsnew_chk_tip"))
+        self.sfx_merge_chk.setText(t("sfx_merge_chk"))
+        self.sfx_merge_chk.setToolTip(t("sfx_merge_chk_tip"))
         self.by_char_chk.setText(t("presets_by_char"))
         self.main_chars_btn.setText(t("mainchar_btn"))
         self.main_chars_hint.setText(t("mainchar_hint"))
@@ -9484,13 +9796,121 @@ class TyperDocker(DockWidget):
         if not ok:
             return
         name = (name or "").strip() or self._tr("patlib_unnamed")
+        if self._add_pattern_to_library(img, name):
+            self._set_status(self._tr("patlib_saved").format(name=name))
+
+    def _add_pattern_to_library(self, img, name):
+        """Write the tile out and remember it. Returns its path, or ''.
+
+        The path IS the pattern's identity everywhere else - the style
+        saves it, the browser deletes by it - so it is what comes back.
+        """
+        if img is None or img.isNull():
+            return ""
         path = self._save_generated_pattern(img)
         if not path:
-            return
+            return ""
         lib = self._load_pattern_library()
         lib.append({"name": name, "path": path})
         self._save_pattern_library(lib)
+        return path
+
+    # -- where the fill chooser's pattern shelf gets its patterns ---------
+    def _pattern_sources(self):
+        """Plain callables, so the browser needs to know nothing about
+        Krita - and can be built and clicked in a test without it."""
+        return {
+            "krita": self._krita_pattern_rows,
+            "saved": self._saved_pattern_rows,
+            "delete": self._forget_saved_pattern,
+            "import": self._import_pattern_file,
+            "selection": self._pattern_from_selection,
+        }
+
+    def _krita_pattern_rows(self):
+        """Every pattern Krita has installed, as (name, image)."""
+        try:
+            res = Krita.instance().resources("pattern") or {}
+        except Exception:                               # noqa: BLE001
+            return []
+        rows = []
+        for nm in sorted(res.keys(), key=lambda s: s.lower()):
+            img = self._krita_pattern_image(nm)
+            if img is not None:
+                rows.append((nm, QImage(img)))
+        return rows
+
+    def _saved_pattern_rows(self):
+        """Your own, as (name, image, path). A library entry whose file
+        has gone is skipped rather than shown as a blank tile."""
+        rows = []
+        for e in self._load_pattern_library():
+            path = e.get("path") or ""
+            img = QImage(path)
+            if img.isNull():
+                continue
+            rows.append((e.get("name") or os.path.basename(path), img, path))
+        return rows
+
+    def _forget_saved_pattern(self, path):
+        """Take it off the shelf. The PNG itself stays: a style saved
+        last month may still be pointing at it."""
+        self._save_pattern_library(
+            [e for e in self._load_pattern_library() if e.get("path") != path])
+        return True
+
+    def _import_pattern_file(self):
+        path, _f = QFileDialog.getOpenFileName(
+            self.widget(), self._tr("patlib_import"), "",
+            "Images (*.png *.jpg *.jpeg *.bmp *.webp);;All files (*)")
+        if not path:
+            return None
+        img = QImage(path)
+        if img.isNull():
+            self._set_status(self._tr("outline_pattern_bad"), error=True)
+            return None
+        name = os.path.splitext(os.path.basename(path))[0]
+        key = self._add_pattern_to_library(img, name)
+        if not key:
+            return None
         self._set_status(self._tr("patlib_saved").format(name=name))
+        return (name, img, key)
+
+    def _pattern_from_selection(self):
+        """Krita's own 'make a pattern out of what is selected', for our
+        shelf: the canvas as it looks, cut to the selection's box.
+
+        The box, not the shape - a pattern is a rectangle that repeats,
+        and a tile with the outside of a lasso punched out of it would
+        tile into a grid of holes.
+        """
+        doc = Krita.instance().activeDocument()
+        if doc is None:
+            self._set_status(self._tr("st_no_doc"), error=True)
+            return None
+        sel = doc.selection()
+        if sel is None or sel.width() <= 0 or sel.height() <= 0:
+            self._set_status(self._tr("sel_none"), error=True)
+            return None
+        try:
+            img = doc.projection(sel.x(), sel.y(), sel.width(), sel.height())
+        except Exception:                               # noqa: BLE001
+            img = None
+        if img is None or img.isNull():
+            self._set_status(self._tr("sel_none"), error=True)
+            return None
+        img = QImage(img)
+        name, ok = QInputDialog.getText(
+            self.widget(), self._tr("patlib_title"), self._tr("patlib_name"),
+            QLineEdit.EchoMode.Normal, self._tr("patlib_from_sel_name"))
+        if not ok:
+            return None
+        name = (name or "").strip() or self._tr("patlib_unnamed")
+        key = self._add_pattern_to_library(img, name)
+        if not key:
+            return None
+        self._set_status(self._tr("patlib_saved").format(name=name))
+        return (name, img, key)
 
     def _fill_selection_with_pattern(self, tile, stretch=False, grad_spec=None):
         """Fill the document's current selection with `tile`, clipped to the
@@ -13887,9 +14307,91 @@ class TyperDocker(DockWidget):
                     it.setBackground(self._done_brush() if row in self._done else empty)
 
     def on_pick_color(self):
-        # Live text-colour picking: as the colour is dragged in the dialog, apply
-        # it right away so the TextShapR cards, the live preview AND the canvas
-        # layer (when "Live on canvas" is on) follow in real time. Cancel reverts.
+        """Colour, pattern or gradient for the text - one window.
+
+        The tab in front is the fill: picking a colour drops a pattern
+        and picking a pattern drops the colour, because a text is filled
+        with one or the other and a window that allowed both would only
+        raise the question of which wins.
+
+        Everything is live while the window is open, as the colour
+        always was - the TextShapR cards, the preview and the canvas
+        layer under "Live on canvas" all follow - and Cancel puts back
+        what was there, pattern included.
+        """
+        try:
+            from .fillpick_ui import FillChooserDialog, MODE_COLOR
+        except Exception:                               # noqa: BLE001
+            return self._pick_color_plain()             # no tabs, still a colour
+        was = (QColor(self._color), self._fill_pattern_path,
+               self._fill_pattern_krita_name, self._fill_pattern_img,
+               getattr(self, "_fill_pattern_stretch", False),
+               getattr(self, "_fill_pattern_grad_spec", None))
+
+        def _live(mode, color, tile, spec):
+            if mode == MODE_COLOR:
+                if color is not None and color.isValid():
+                    self._color = QColor(color)
+                self._fill_pattern_img = None
+            else:
+                self._fill_pattern_img = tile
+            self._fill_pattern_stretch = spec is not None
+            self._fill_pattern_grad_spec = spec
+            self._update_color_btn()
+            self._on_style_changed()
+
+        dlg = FillChooserDialog(self.widget(), self._tr, self._color,
+                                self._pattern_sources())
+        dlg.fillChanged.connect(_live)
+        # saving puts it on the shelf, so the shelf has to look again
+        dlg.saveRequested.connect(
+            lambda t: (self._save_pattern_to_library(t),
+                       dlg.refresh_patterns()))
+        if dlg.exec():
+            self._take_fill(dlg)
+        else:
+            (self._color, self._fill_pattern_path,
+             self._fill_pattern_krita_name, self._fill_pattern_img,
+             self._fill_pattern_stretch, self._fill_pattern_grad_spec) = was
+        self._refresh_fill_btns()
+        self._on_style_changed()
+        dlg.deleteLater()
+
+    def _take_fill(self, dlg):
+        """Keep what the chooser was showing when it was accepted.
+
+        A generated tile is written to disk, the way the pattern
+        generator's own OK does it: a style is saved as paths and names,
+        and an image that lives only in memory would come back empty in
+        the next session.
+        """
+        from .fillpick_ui import MODE_COLOR
+        if dlg.mode() == MODE_COLOR:
+            col = dlg.color()
+            if col.isValid():
+                self._color = QColor(col)
+            self._fill_pattern_img = None
+            self._fill_pattern_path = ""
+            self._fill_pattern_krita_name = ""
+            self._fill_pattern_stretch = False
+            self._fill_pattern_grad_spec = None
+            return
+        tile = dlg.tile()
+        self._fill_pattern_img = tile
+        self._fill_pattern_path = (self._save_generated_pattern(tile)
+                                   if tile is not None else "")
+        self._fill_pattern_krita_name = ""
+        self._fill_pattern_grad_spec = dlg.gradient_spec()
+        self._fill_pattern_stretch = self._fill_pattern_grad_spec is not None
+
+    def _refresh_fill_btns(self):
+        """The colour swatch and the pattern button, after either changed."""
+        self._update_color_btn()
+        if hasattr(self, "fill_pattern_btn"):
+            self._update_fill_pattern_btn()
+
+    def _pick_color_plain(self):
+        """The colour on its own - what there is if the chooser cannot load."""
         prev = QColor(self._color)
 
         def _apply(col):
@@ -14240,6 +14742,9 @@ class TyperDocker(DockWidget):
             soft_pattern=self.style_soft_pattern_chk.isChecked(),
             pattern_target=(self.outline_pattern_target_combo.currentData()
                             or "outline1"),
+            fill_pattern=self._ensure_fill_pattern_img(),
+            fill_scale=self.fill_pattern_scale_spin.value(),
+            fill_stretch=getattr(self, "_fill_pattern_stretch", False),
         )
         self._set_status(self._insert_msg(key, fmt), error=not ok)
         if ok:
@@ -14373,6 +14878,9 @@ class TyperDocker(DockWidget):
             soft_pattern=self.style_soft_pattern_chk.isChecked(),
             pattern_target=(self.outline_pattern_target_combo.currentData()
                             or "outline1"),
+            fill_pattern=self._ensure_fill_pattern_img(),
+            fill_scale=self.fill_pattern_scale_spin.value(),
+            fill_stretch=getattr(self, "_fill_pattern_stretch", False),
         )
         self._set_status(self._insert_msg(key, fmt), error=not ok)
         if ok:
@@ -14393,6 +14901,10 @@ class TyperDocker(DockWidget):
         return ok
 
     def _show_current(self):
+        # The notes belong to the line being shown, so they are refreshed
+        # here rather than in _refresh_view: the table's own selection
+        # never went through that one.
+        self._refresh_comments()
         total = len(self._pairs)
         if total == 0:
             self.counter.setText("0 / 0")
@@ -14423,20 +14935,49 @@ class TyperDocker(DockWidget):
         # refresh the live preview (textChanged is blocked here)
         self._update_text_preview()
 
+    def _comment_where(self, c):
+        """"line 5" or "lines 4\u20136" - what the note is actually about.
+
+        It used to say "this line" or "this page". "This page" was both
+        wrong and unhelpful: wrong because a note marking three lines is
+        not a note about the page, and unhelpful because the one thing
+        worth saying is how far it reaches - which is also the answer to
+        "why is this still up, I have moved on".
+        """
+        if not c.lines:
+            return ""
+        first, last = c.lines[0] + 1, c.lines[-1] + 1
+        if first == last:
+            return self._tr("cm_line_n").format(n=first)
+        return self._tr("cm_lines_n").format(a=first, b=last)
+
     def _refresh_comments(self):
-        """Show the notes for the line/page in front of you, or get out of the way."""
+        """The notes for the line in front of you, or nothing at all.
+
+        Called from _show_current, which is every path that puts a line
+        in front - stepping, clicking a row, loading a script, a batch
+        run moving on. It used to hang off _refresh_view, which the
+        table's own selection does not go through, so clicking from
+        line to line left the line before's notes standing until
+        something else happened to refresh.
+
+        Rebuilt only when the notes themselves change: setHtml scrolls a
+        long note back to the top, and the line in front is re-shown for
+        all sorts of reasons that have nothing to do with the notes.
+        """
         panel = getattr(self, "_comments_panel", None)
         if panel is None:
             return
-        cs = CM.for_unit(getattr(self, "_script_comments", []) or [],
-                         self._index, self._pair_pages)
+        cs = (CM.for_unit(getattr(self, "_script_comments", []) or [],
+                          self._index, self._pair_pages)
+              if self._pairs else [])
         if not cs:
+            self._comments_shown = None
             panel.setVisible(False)          # nothing to say -> take no room
             return
         parts = []
         for c in cs:
-            where = (self._tr("cm_page") if c.scope == CM.SCOPE_PAGE
-                     else self._tr("cm_line"))
+            where = self._comment_where(c)
             head = " \u00b7 ".join(x for x in (c.author, c.date, where) if x)
             body = _html.escape(c.text).replace("\n", "<br>")
             body = _LINKIFY.sub(r'<a href="\g<0>">\g<0></a>', body)
@@ -14447,12 +14988,14 @@ class TyperDocker(DockWidget):
                 "<div style='margin-bottom:9px'>"
                 "<span style='color:#888;font-size:11px'>%s</span><br>%s</div>"
                 % (_html.escape(head), body))
-        self.comments_view.setHtml("".join(parts))
+        html = "".join(parts)
+        if html != getattr(self, "_comments_shown", None):
+            self.comments_view.setHtml(html)
+            self._comments_shown = html
         panel.setVisible(True)
 
     def _refresh_view(self):
-        self._refresh_comments()
-        self._show_current()
+        self._show_current()            # which refreshes the notes
         # sync the table selection without feedback
         if self._pairs and 0 <= self._index < self.table.rowCount():
             self.table.blockSignals(True)
@@ -15708,6 +16251,7 @@ class TyperDocker(DockWidget):
         self._bp_refresh_overlay()
         self._bp_update_nav()
         self._index = unit          # insert_arrangement numbers the layer
+        self._refresh_comments()    # the notes belong to this line now
         # a row with its own font/preset becomes the current style before it is
         # fitted, so the candidates already reflect it
         if self._bp_apply_row_style(box_index):

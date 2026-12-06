@@ -238,7 +238,11 @@ def apply_type(params, tid):
     part of the look of a type."""
     keep = {k: params.get(k, DEFAULTS[k])
             for k in ("letter_px", "seed", "power", "rough", "momentum",
-                      "fill_pattern", "fill_pattern_scale")}
+                      "fill_pattern", "fill_pattern_scale",
+                      # whether overlapping letters cut into each other is
+                      # the user's standing answer (Setup has the default),
+                      # not a property of the type: no type sets it
+                      "outline_mode")}
     p = default_params(tid)
     p.update(keep)
     return p

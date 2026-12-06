@@ -91,6 +91,7 @@ def blocks_of(path):
                 if not lines or not fam or px <= 0:
                     continue
                 out.append({"page": os.path.basename(path),
+                            "path": path,
                             "chapter": os.path.basename(
                                 os.path.dirname(os.path.dirname(path))),
                             "layer": title,

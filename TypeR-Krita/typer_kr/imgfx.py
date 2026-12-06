@@ -64,8 +64,12 @@ def make_pattern(kind, fg=None, bg=None, size=8, gap=8):
         p.end()
         return img
     if kind == "dots":
-        r = max(1, s)
-        period = max(2 * r + 1, 2 * r + g)
+        # `size` is the dot's WIDTH, as it is the width of a stripe and the
+        # width of a checker cell - so a tone you measured off a page can be
+        # typed straight in. (It used to be the radius, which made "size 8"
+        # draw a 16 px dot and matching an existing screentone a guess.)
+        r = max(0.5, s / 2.0)
+        period = max(2, s + g)
         img = _tile(period, period, bg_col)
         p = QPainter(img)
         p.setRenderHint(QPainter.RenderHint.Antialiasing, True)
@@ -134,6 +138,50 @@ def make_pattern(kind, fg=None, bg=None, size=8, gap=8):
         p.end()
         return img
     return _tile(max(2, s), max(2, s), fg)   # unknown -> a solid fg tile
+
+
+def ink_fraction(img, fg=None, bg=None):
+    """How much of `img` is ink, as 0.0-1.0 - the tone a screentone prints.
+
+    This is the one number that says whether two screentones match: a 40 %
+    tone looks like a 40 % tone whether it is made of big dots far apart or
+    small dots close together. Printers call it the tone value; we show it
+    beside the preview so a tone can be matched by number instead of by eye.
+
+    Each pixel counts by how far it has moved from the background towards
+    the ink, times its own opacity - so an antialiased dot edge counts as
+    the half-dot it is. With no background (a transparent tile) opacity
+    alone says it. Big tiles are sampled, not read whole: a percentage does
+    not need a million pixels, and this runs on every keystroke.
+    """
+    if img is None or img.isNull():
+        return 0.0
+    fg = fg if isinstance(fg, QColor) else QColor(fg) if fg else QColor(0, 0, 0)
+    bgc = bg if isinstance(bg, QColor) else (QColor(bg) if bg else None)
+    w, h = img.width(), img.height()
+    step = max(1, max(w, h) // 64)
+    d = None
+    if bgc is not None:
+        d = (fg.red() - bgc.red(), fg.green() - bgc.green(),
+             fg.blue() - bgc.blue())
+        norm = float(d[0] * d[0] + d[1] * d[1] + d[2] * d[2])
+        if norm < 1e-6:                      # ink and paper the same colour
+            d = None
+    total = n = 0.0
+    for y in range(0, h, step):
+        for x in range(0, w, step):
+            c = img.pixelColor(x, y)
+            a = c.alpha() / 255.0
+            if d is None:
+                t = 1.0
+            else:
+                t = ((c.red() - bgc.red()) * d[0]
+                     + (c.green() - bgc.green()) * d[1]
+                     + (c.blue() - bgc.blue()) * d[2]) / norm
+                t = 0.0 if t < 0.0 else (1.0 if t > 1.0 else t)
+            total += a * t
+            n += 1.0
+    return total / n if n else 0.0
 
 
 def make_gradient(c1, c2, angle_deg=0.0, size=256):

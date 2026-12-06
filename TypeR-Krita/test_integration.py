@@ -1342,6 +1342,32 @@ if imported:
                      for x in range(_dots.width())
                      if ((_dots.pixel(x, y) >> 24) & 0xFF) == 0)
         check("transparent-bg pattern keeps transparent pixels", _trans > 0)
+        # 'size' is the dot's WIDTH, as it is a stripe's width and a checker
+        # cell's width. It used to be the radius, so "size 8" drew a 16 px
+        # dot and copying a screentone off a page was guesswork.
+        _d8 = _IMG.make_pattern("dots", QColor(0, 0, 0), QColor(255, 255, 255),
+                                size=8, gap=8)
+        check("a dots tile is size+gap across",
+              _d8.width() == 16 and _d8.height() == 16)
+        _row = [_x for _x in range(_d8.width())
+                if QColor(_d8.pixel(_x, _d8.height() // 2)).lightness() < 128]
+        check("a dot is 'size' px wide, not 'size' px in radius",
+              _row and 7 <= (max(_row) - min(_row) + 1) <= 9)
+        # the tone value: the one number that says two screentones match
+        _W, _B = QColor(255, 255, 255), QColor(0, 0, 0)
+        _ch = _IMG.make_pattern("checker", _B, _W, 4, 0)
+        check("ink_fraction reads a checkerboard as half ink",
+              abs(_IMG.ink_fraction(_ch, _B, _W) - 0.5) < 0.02)
+        check("ink_fraction rises with the tone",
+              _IMG.ink_fraction(_IMG.make_pattern("dots", _B, _W, 10, 6), _B, _W)
+              > _IMG.ink_fraction(_IMG.make_pattern("dots", _B, _W, 4, 12),
+                                  _B, _W) + 0.1)
+        check("ink_fraction of a transparent tile is its coverage",
+              0.0 < _IMG.ink_fraction(_dots, _B, None) < 0.5)
+        # the screen in the SFX the user asked about: dots 16 px apart (11.3
+        # on the diagonal, which is what you measure), tone ~40 %
+        check("that 16 px / 40 % dot screen is size 8 + gap 8",
+              abs(_IMG.ink_fraction(_d8, _B, _W) - 0.40) < 0.05)
         # the common manga screentones are all offered (dots, line tones incl.
         # diagonal, cross-hatch, sand/noise grain, shoujo sparkle)
         check("manga screentones present (dots/diagonal/noise/sparkle/…)",
@@ -1381,6 +1407,17 @@ if imported:
         _pg.save_btn.click()
         check("generator's Save button emits the current tile",
               _saved.get("t") is not None and not _saved["t"].isNull())
+        # the preview says what it looks like; the readout says what it is,
+        # so a tone can be matched by number instead of by eye
+        _kd = [_pg.kind.itemData(_i) for _i in range(_pg.kind.count())]
+        _pg.kind.setCurrentIndex(_kd.index("dots"))
+        _pg.size.setValue(8)
+        _pg.gap.setValue(8)
+        _want = int(round(100 * _IMG.ink_fraction(_pg._current_tile(),
+                                                  QColor(0, 0, 0),
+                                                  QColor(255, 255, 255))))
+        check("the generator reads out the tile size and the tone",
+              "16" in _pg.readout.text() and str(_want) in _pg.readout.text())
         # gradient (dark -> light) with a direction
         _grad = TK.IMG.make_gradient(QColor(0, 0, 0), QColor(255, 255, 255), 0, 48)
         check("make_gradient goes dark -> light across the tile",
@@ -1723,6 +1760,111 @@ if imported:
         _sd.deleteLater()
     except Exception:                               # pragma: no cover
         check("shape-lock suite ran", False)
+
+# --- TextShapR picks the size out of the bubble ---------------------------
+# The cards were always fitted, but capped at "Max size" in the Type tab -
+# so a big bubble got whatever that cap was and never more. Auto size takes
+# the cap from the bubble instead: the largest size that fits the biggest
+# rectangle inside the selection.
+if imported:
+    try:
+        _KR_APP._settings[("typer_kr", "tabOrderRepairV2")] = "done"
+        _ad = TK.TyperDocker()
+        _aw = _ad.shapr_widget
+        _KR_APP._doc = _FakeDoc(1200, 1600)
+        _ad.font_picker.setCurrentFamily("Arial")
+        _text = "we both have the hiruno family name"
+        _clean, _mask = TK.parse_bold(_text)
+        check("auto size starts off, because a rectangle tells it nothing",
+              _aw.autosize_btn.isChecked() is False)
+        _aw.autosize_btn.setChecked(True)
+
+        _oval = [0.35, 0.62, 0.82, 0.94, 1.0, 1.0, 1.0, 1.0, 0.94,
+                 0.82, 0.62, 0.35]
+        _ad.size_spin.setValue(20)
+        _small = _aw.candidates_for(_clean, _mask, 600.0, 400.0,
+                                    "round", _oval)
+        _aw.autosize_btn.setChecked(False)
+        _capped = _aw.candidates_for(_clean, _mask, 600.0, 400.0,
+                                     "round", _oval)
+        check("off, the cards are capped at Max size as before",
+              _capped and _capped[0]["px"] <= 20)
+        check("on, a roomy bubble gets a size the cap would never allow",
+              _small and _small[0]["px"] > 20)
+        _aw.autosize_btn.setChecked(True)
+
+        _big = _aw.candidates_for(_clean, _mask, 1200.0, 800.0,
+                                  "round", _oval)
+        check("twice the room, bigger letters",
+              _big and _small and _big[0]["px"] > _small[0]["px"])
+
+        # a plain rectangle says nothing about where the balloon in it
+        # ends, so it keeps the old cap rather than a guess
+        _rect = _aw.candidates_for(_clean, _mask, 600.0, 400.0, "rect", None)
+        check("a plain rectangle keeps Max size, it does not guess",
+              _rect and _rect[0]["px"] <= 20)
+        check("...and a silhouette of all-full rows counts as one",
+              _aw._shaped("rect", [1.0] * 12) is False
+              and _aw._shaped("round", _oval) is True)
+        check("...while an ellipse with no silhouette still counts",
+              _aw._shaped("round", None) is True)
+
+        # a size asked for by name still wins: the batch does that
+        _told = _aw.candidates_for(_clean, _mask, 1200.0, 800.0,
+                                   "round", _oval, max_px=15)
+        check("a size passed in by a caller is still the cap",
+              _told and _told[0]["px"] <= 15)
+
+        # Match keeps a page even, auto size or not
+        _ad._last_insert_px = 14
+        _aw.match_btn.setChecked(True)
+        _matched = _aw.candidates_for(_clean, _mask, 1200.0, 800.0,
+                                      "round", _oval)
+        check("Match still holds the size down to the last bubble",
+              _matched and _matched[0]["px"] <= 14)
+        _aw.match_btn.setChecked(False)
+        _ad._last_insert_px = None
+
+        # the regression that mattered: the cards go through refresh(), and
+        # refresh used to work the cap out itself and pass it in - which
+        # reads as "the caller means this size" and switched auto off on
+        # the one path that actually draws anything
+        _ad._current_text = lambda: _text
+        _ad.size_spin.setValue(18)
+        _KR_APP._doc.sel = _ShapedSelection(100, 100, 600, 600, True)
+        _aw.refresh()
+        check("the CARDS get the automatic size, not just a direct call",
+              _aw._cands and _aw._cands[0]["px"] > 18)
+        _aw.autosize_btn.setChecked(False)
+        _aw.refresh()
+        check("...and go back to Max size when it is switched off",
+              _aw._cands and _aw._cands[0]["px"] <= 18)
+        _aw.autosize_btn.setChecked(True)
+
+        # the button has to say which of the two happened, because
+        # "it did nothing" and "it chose this" look the same otherwise
+        _aw.candidates_for(_clean, _mask, 600.0, 400.0, "round", _oval)
+        check("the button says the size it decided on",
+              " px" in _aw.autosize_btn.text())
+        _aw.candidates_for(_clean, _mask, 600.0, 400.0, "rect", None)
+        check("...and says Max when the selection told it nothing",
+              _aw.autosize_btn.text().endswith("Max"))
+        _aw.autosize_btn.setChecked(False)
+        _aw.candidates_for(_clean, _mask, 600.0, 400.0, "round", _oval)
+        check("...and goes quiet when it is switched off",
+              _aw.autosize_btn.text() == _ad._tr("shaper_size"))
+        _aw.autosize_btn.setChecked(True)
+
+        check("a selection too small to hold anything asks for nothing",
+              _aw._auto_px(_clean, _mask,
+                           _aw._fit_params("round", None)[0], 2.0, 2.0,
+                           "round", _oval) is None)
+        _KR_APP._doc = None
+        _ad.deleteLater()
+    except Exception:                               # pragma: no cover
+        check("auto-size suite ran", False)
+        import traceback
+        traceback.print_exc()
         import traceback
         traceback.print_exc()
 
@@ -3643,6 +3785,289 @@ if imported:
         _KR_APP._settings[("typer_kr", "seenVersion")] = TK.VERSION
     except Exception:                               # pragma: no cover
         check("first-run suite ran", False)
+        import traceback
+        traceback.print_exc()
+
+# --- the text fill: a colour, a pattern or a gradient, in one window ------
+# The colour dialog is where somebody goes to make the text look different,
+# and the pattern generator was a window away in a panel most people never
+# open. The rule in the chooser is the only one that needs no explaining:
+# the tab you are on is the fill you get.
+if imported:
+    try:
+        from typer_kr.fillpick_ui import (FillChooserDialog as _FCD,
+                                          MODE_COLOR as _M_COL,
+                                          MODE_PATTERN as _M_PAT,
+                                          MODE_GRADIENT as _M_GRAD)
+        from typer_kr._qt import QRectF as _QRectF
+        _fd = TK.TyperDocker()
+        _fc = _FCD(None, _fd._tr, TK.QColor(10, 20, 30))
+        check("the chooser has one tab per kind of fill",
+              _fc.tabs.count() == 3)
+        check("it opens on the colour, which is what it grew out of",
+              _fc.mode() == _M_COL and _fc.tile() is None
+              and _fc.gradient_spec() is None)
+        check("...with the colour it was handed",
+              _fc.color().name() == TK.QColor(10, 20, 30).name())
+
+        _seen = []
+        _fc.fillChanged.connect(lambda m, c, t, s: _seen.append(m))
+        _fc.tabs.setCurrentIndex(1)
+        check("the pattern tab opens on the patterns that already exist",
+              _fc.mode() == _M_PAT and not _fc.building()
+              and _fc.tile() is None)
+        _fc.browser.own_btn.click()
+        _tile = _fc.tile()
+        check("'make your own' swaps in the generator, which has a tile",
+              _fc.building() and _tile is not None and not _tile.isNull()
+              and _fc.gradient_spec() is None)
+        _fc.back_btn.click()
+        check("and the way back to the shelf is one button",
+              not _fc.building() and _fc.tile() is None)
+        _fc.tabs.setCurrentIndex(2)
+        _spec = _fc.gradient_spec()
+        check("the gradient tab carries what it takes to re-render it",
+              _fc.mode() == _M_GRAD and _spec is not None
+              and "kind" in _spec and "angle_deg" in _spec)
+        check("changing tab says so, so the preview can follow at once",
+              _seen[:1] == [_M_PAT] and _seen[-1] == _M_GRAD)
+        check("the tab is the switch: no second one inside a panel",
+              _fc.pattern.gradient_chk.isHidden()
+              and _fc.gradient.gradient_chk.isHidden()
+              and _fc.pattern.is_gradient() is False
+              and _fc.gradient.is_gradient() is True)
+        check("a pattern panel drops the fade that is only a gradient",
+              _fc.pattern.kind.findData("smooth") < 0
+              and _fc.gradient.kind.findData("smooth") >= 0)
+        check("and neither keeps the buttons of a window of its own",
+              _fc.pattern.apply_sel_btn.isHidden()
+              and _fc.pattern.findChild(TK.QDialogButtonBox).isHidden())
+        _fc.deleteLater()
+
+        # Setup's standing answer for SFX letters that overlap. It is a
+        # default, not a lock: the Giongo tab's dropdown still wins per word.
+        _KR_APP._settings.pop(("typer_kr", "giongoOutlineMerged"), None)
+        check("overlapping SFX outlines cut apart unless told otherwise",
+              _fd._load_sfx_merge() is False)
+        _told = []
+        _fd.giongo_panel = type("P", (), {
+            "use_merged_outlines": lambda _s, on: _told.append(on)})()
+        _fd._on_sfx_merge_toggle(True)
+        check("turning it on is remembered",
+              _KR_APP._settings.get(("typer_kr", "giongoOutlineMerged"))
+              == "true" and _fd._load_sfx_merge() is True)
+        check("...and the word on screen follows at once", _told == [True])
+        _fd._on_sfx_merge_toggle(False)
+        check("turning it off again is remembered too",
+              _fd._load_sfx_merge() is False and _told == [True, False])
+        _fd.giongo_panel = None
+
+        # the shelf itself: where the patterns come from is handed in as
+        # callables, so the whole browser can be clicked without Krita
+        from typer_kr.patternlib_ui import PatternBrowser as _PB
+
+        def _img(c):
+            _i = TK.QImage(8, 8, TK.QImage.Format.Format_ARGB32)
+            _i.fill(c)
+            return _i
+        _store = [("mine", _img(0xFF112233), "p1.png"),
+                  ("other", _img(0xFF445566), "p2.png")]
+        _gone, _made = [], []
+
+        def _from_sel():
+            _made.append(1)
+            _store.append(("cut out", _img(0xFF778899), "p3.png"))
+            return _store[-1]
+        _long = "09b_drawed_CrossedLine_and_then_some.png"
+        _pb = _PB(None, _fd._tr, {
+            "krita": lambda: [("canvas", _img(0xFF010203)),
+                              (_long, _img(0xFF030201))],
+            "saved": lambda: list(_store),
+            "delete": lambda k: _gone.append(k),
+            "selection": _from_sel,
+        })
+        check("both shelves are filled from what was handed in",
+              _pb.krita_list.count() == 2 and _pb.custom_list.count() == 2)
+        # an icon view makes every cell as wide as its own label unless it
+        # is told otherwise, and Krita's pattern names are long: two to a
+        # row, thumbnails lost in a field of text
+        _pb.resize(380, 340)
+        _grid = _pb.krita_list
+        check("three patterns to a row, however long the names",
+              _grid.gridSize().width() * 3 <= _grid.viewport().width() + 8
+              and _grid.gridSize().width() * 4 > _grid.viewport().width())
+        check("...so a long name is cut to the cell, not the other way round",
+              _grid.item(1).text() != _long
+              and _long in _grid.item(1).toolTip())
+        _pb.search.setText("crossed")
+        check("and the search still searches the whole name",
+              not _grid.item(1).isHidden() and _grid.item(0).isHidden())
+        _pb.search.setText("")
+        check("nothing is chosen until something is clicked",
+              _pb.tile() is None)
+        check("a source nobody handed in takes its button away",
+              not _pb.sel_btn.isHidden() and _pb.import_btn.isHidden())
+        _pb.tabs.setCurrentIndex(1)
+        _pb.custom_list.setCurrentRow(0)
+        check("clicking a pattern makes it the fill",
+              _pb.tile() is not None
+              and _pb.tile().pixel(1, 1) == 0xFF112233)
+        check("...and its name and size are on show",
+              "mine" in _pb.title.text() and "8" in _pb.title.text())
+        _pb.search.setText("oth")
+        check("the search box hides what it does not match",
+              _pb.custom_list.item(0).isHidden()
+              and not _pb.custom_list.item(1).isHidden())
+        _pb.search.setText("")
+        _pb.sel_btn.click()
+        check("a pattern cut out of the selection lands on the shelf, chosen",
+              len(_made) == 1 and _pb.custom_list.count() == 3
+              and _pb.tile().pixel(1, 1) == 0xFF778899)
+        _pb.custom_list.setCurrentRow(0)
+        _pb.del_btn.click()
+        check("delete asks the host to forget that one", _gone == ["p1.png"])
+        _pb.tabs.setCurrentIndex(0)
+        check("Krita's own patterns cannot be deleted - they are Krita's",
+              not _pb.del_btn.isEnabled())
+        _owned = []
+        _pb.makeOwnRequested.connect(lambda: _owned.append(1))
+        _pb.own_btn.click()
+        check("'make your own' is a request, not a thing the shelf does",
+              _owned == [1])
+        _pb.deleteLater()
+
+        # what the docker keeps when the window is accepted
+        _fd._save_generated_pattern = lambda img: "pattern_test.png"
+        _fc2 = _FCD(None, _fd._tr, TK.QColor(1, 2, 3))
+        _fc2.tabs.setCurrentIndex(2)
+        _fd._take_fill(_fc2)
+        check("accepting a gradient keeps the tile, its file and its spec",
+              _fd._fill_pattern_img is not None
+              and _fd._fill_pattern_path == "pattern_test.png"
+              and _fd._fill_pattern_stretch is True
+              and _fd._fill_pattern_grad_spec is not None)
+        _fc2.tabs.setCurrentIndex(1)
+        _fc2.show_generator()
+        _fd._take_fill(_fc2)
+        check("a pattern is kept the same way but is not stretched",
+              _fd._fill_pattern_img is not None
+              and _fd._fill_pattern_stretch is False
+              and _fd._fill_pattern_grad_spec is None)
+        _fc2.tabs.setCurrentIndex(0)
+        _fd._take_fill(_fc2)
+        check("...and going back to a colour drops every bit of it",
+              _fd._fill_pattern_img is None
+              and _fd._fill_pattern_path == ""
+              and _fd._fill_pattern_krita_name == ""
+              and _fd._fill_pattern_stretch is False
+              and _fd._fill_pattern_grad_spec is None)
+        _fc2.deleteLater()
+
+        # a gradient is one picture of a fade: tiled it is a stripe pattern
+        _pimg = TK.QImage(4, 4, TK.QImage.Format.Format_ARGB32)
+        _pimg.fill(0xFF000000)
+        _tiled = TK._fill_brush(_pimg, 100, False, _QRectF(0, 0, 80, 20))
+        _fitted = TK._fill_brush(_pimg, 100, True, _QRectF(0, 0, 80, 20))
+        check("a pattern repeats across the text",
+              _tiled.transform().isIdentity())
+        check("a gradient is laid over it once instead",
+              not _fitted.transform().isIdentity()
+              and abs(_fitted.transform().m11() - 20.0) < 1e-6
+              and abs(_fitted.transform().m22() - 5.0) < 1e-6)
+
+        # and the preview is told about it again, with no experiment to tick
+        _fd._fill_pattern_img = _pimg
+        _fd._fill_pattern_stretch = True
+        _opts = TK.TextPreview._pattern_opts(_fd.preview, _fd)
+        check("the preview fills the text with it once more",
+              _opts["fill_pattern_img"] is not None
+              and _opts["fill_stretch"] is True)
+        _fd._fill_pattern_img = None
+        _fd._fill_pattern_stretch = False
+
+        check("and the insert can be told to fit it, not tile it",
+              "fill_stretch" in TK.insert_text_layer.__code__.co_varnames)
+        _fd.deleteLater()
+    except Exception:                               # pragma: no cover
+        check("fill-chooser suite ran", False)
+        import traceback
+        traceback.print_exc()
+
+# --- the script's comments follow the line in front of you ---------------
+# They used to be refreshed from _refresh_view only, and clicking a row in
+# the table does not go through that - so the line before's notes stayed up
+# until something else happened to refresh. From the outside: notes that
+# arrive too early, too late, or do not leave.
+if imported:
+    try:
+        from typer_kr import comments as _CM
+        _cd = TK.TyperDocker()
+        _cd._pairs = [("", "one"), ("", "two"), ("", "three")]
+        _cd._pair_pages = ["p1", "p1", "p2"]
+        _cd._script_comments = [
+            _CM.Comment(id="a", author="Mia", text="note on line two",
+                        lines=[1]),
+            _CM.Comment(id="b", author="Mia", text="note on page two",
+                        lines=[2]),
+        ]
+        _cd._index = 0
+        _cd._show_current()
+        check("a line with no note shows no panel",
+              _cd._comments_panel.isVisibleTo(_cd._comments_panel.parent())
+              is False)
+
+        # the way a typesetter actually moves: clicking the row
+        _cd.table.setRowCount(3)
+        for _r in range(3):
+            _cd.table.setItem(_r, 0, TK.QTableWidgetItem(str(_r)))
+        _cd.table.selectRow(1)
+        _cd._on_table_select()
+        check("clicking a row brings that line's note up",
+              "note on line two" in _cd.comments_view.toHtml())
+        _cd.table.selectRow(0)
+        _cd._on_table_select()
+        check("...and clicking away takes it down again",
+              _cd._comments_shown is None)
+
+        # stepping has to agree with clicking
+        _cd._index = 1
+        _cd._refresh_view()
+        _html_two = _cd.comments_view.toHtml()
+        check("stepping onto the same line shows the same note",
+              "note on line two" in _html_two)
+
+        # re-showing the line for some other reason must not redraw it:
+        # setHtml scrolls a long note back to the top
+        _drawn = []
+        _real_set = _cd.comments_view.setHtml
+        _cd.comments_view.setHtml = lambda h: (_drawn.append(h),
+                                               _real_set(h))[1]
+        _cd._show_current()
+        _cd._show_current()
+        check("showing the same line again does not redraw the note",
+              _drawn == [])
+        _cd._index = 2
+        _cd._show_current()
+        check("...but a different line does",
+              len(_drawn) == 1 and "note on page two" in _drawn[0])
+        _cd.comments_view.setHtml = _real_set
+
+        # a batch run moves the line too
+        _cd._index = 0
+        _cd._show_current()
+        _cd._index = 1
+        _cd._refresh_comments()
+        check("a line moved from anywhere else still updates the notes",
+              "note on line two" in _cd.comments_view.toHtml())
+
+        # no script, no notes - and no index into an empty list either
+        _cd._pairs = []
+        _cd._show_current()
+        check("with no script there is nothing to show and nothing to crash",
+              _cd._comments_shown is None)
+        _cd.deleteLater()
+    except Exception:                               # pragma: no cover
+        check("script-comments suite ran", False)
         import traceback
         traceback.print_exc()
 

@@ -17,8 +17,11 @@ sources normalise into the same `Comment`:
   text the comment is attached to. Matching that against the script lines
   gives the same anchoring. See gdocs.py.
 
-Scope follows what the comment actually marks: a comment spanning a single
-line belongs to that line, one spanning several belongs to the page.
+A comment is about the lines it marks - one or several - and it shows from
+the first of them to the last, gaps included: whatever a quote skips over
+in between (a page marker, a blank paragraph) is inside what the reader
+marked, not outside it. `scope` only names which of the two a note is, for
+the line it is labelled with.
 """
 
 import re
@@ -60,6 +63,56 @@ class Comment(object):
     def __repr__(self):
         return "<Comment %s %s lines=%s %r>" % (
             self.id, self.scope, self.lines, self.text[:30])
+
+
+def _runs(indices):
+    """`indices` split into runs of consecutive numbers."""
+    out = []
+    for i in sorted(set(indices)):
+        if out and i == out[-1][-1] + 1:
+            out[-1].append(i)
+        else:
+            out.append([i])
+    return out
+
+
+#: how many lines a quote may skip over and still be one anchor. A quote
+#: does skip: a page marker or a blank paragraph between two of its lines
+#: is not part of any unit, so it matches nothing.
+MAX_GAP = 2
+
+#: how many lines a note with gaps in it may claim before it stops being
+#: believable. A solid run is never capped - a note can be anchored to a
+#: whole page of dialogue - but a scatter this wide is a common phrase.
+MAX_SCATTER = 6
+
+
+def _plausible(hits):
+    """The hits that can be one anchor; the rest is a phrase turning up twice.
+
+    A quote marks a stretch of the script, so its lines are neighbours or
+    nearly so. Anything spread thinner is the matcher finding the same
+    words somewhere else - and since a note shows from its first line to
+    its last, keeping those would stretch it over everything in between.
+
+    So: a few missing lines inside the stretch are fine, more than that
+    and only the longest run of neighbours survives (a tie goes to the
+    first, which is where the quote was read). What is left still has to
+    be believable - a solid run of any length is, because a note can be
+    anchored to a whole page of dialogue, but a wide scatter is not, and
+    a quote that could be anywhere is better anchored nowhere. "Huh?" in
+    a script full of "Huh?" has no one line to point at.
+    """
+    hits = sorted(set(hits))
+    if len(hits) < 2:
+        return hits
+    span = hits[-1] - hits[0] + 1
+    if span - len(hits) > MAX_GAP:
+        hits = max(_runs(hits), key=len)
+        span = hits[-1] - hits[0] + 1
+    if span == len(hits) or len(hits) <= MAX_SCATTER:
+        return hits
+    return []
 
 
 def _para_text(p):
@@ -194,46 +247,47 @@ def anchor_to_units(comments, unit_texts):
             fq = _norm(frag)
             if len(fq) < 3:
                 continue
-            for i, u in enumerate(norm_units):
-                if u and (fq in u or u in fq):
-                    hits.add(i)
-        c.lines = sorted(hits)
+            # A unit that IS the fragment is the anchor, and nothing else
+            # needs looking at: a short line ("Huh?") is a substring of half
+            # the script, and that is how one note ended up on many lines.
+            same = [i for i, u in enumerate(norm_units) if u and u == fq]
+            if same:
+                hits.update(same)
+                continue
+            hits.update(_plausible(
+                [i for i, u in enumerate(norm_units)
+                 if u and (fq in u or u in fq)]))
+        c.lines = _plausible(hits)
     return comments
 
 
-def for_unit(comments, index, unit_pages):
+def covers(comment, index):
+    """Is `index` one of the lines this note marks?
+
+    From the first marked line to the last. A note on three lines is
+    about those three - it used to be treated as a note about the whole
+    page, which put it over every other line on the page as well - and
+    the gaps inside its own span belong to it, so stepping through does
+    not make it blink.
+    """
+    return bool(comment.lines) and comment.lines[0] <= index <= comment.lines[-1]
+
+
+def for_unit(comments, index, unit_pages=None):
     """What to show while the typesetter sits on unit `index`.
 
-    A note marking a single unit is about that unit. A note spanning several is
-    about the page, so it stays up for the whole page rather than blinking in
-    and out as you step through the lines it happens to touch.
-
-    `unit_pages` is TypeR's per-unit page label list (_pair_pages).
+    `unit_pages` is TypeR's per-unit page label list; it is no longer
+    needed to decide this and is kept only so the call sites read the
+    same.
     """
     if index is None or index < 0:
         return []
-    page = unit_pages[index] if 0 <= index < len(unit_pages) else ""
-    out = []
-    for c in comments:
-        if not c.lines:
-            continue
-        if c.scope == SCOPE_LINE:
-            if index in c.lines:
-                out.append(c)
-        else:
-            pages = {unit_pages[i] for i in c.lines
-                     if 0 <= i < len(unit_pages)}
-            if page in pages:
-                out.append(c)
-    return out
+    return [c for c in comments if covers(c, index)]
 
 
 def for_line(comments, line_index):
-    """Comments a given line should show: its own, plus the page-wide ones."""
-    return [c for c in comments
-            if (c.scope == SCOPE_LINE and line_index in c.lines)
-            or (c.scope == SCOPE_PAGE and c.lines and
-                c.lines[0] <= line_index <= c.lines[-1])]
+    """Comments a given line should show."""
+    return [c for c in comments if covers(c, line_index)]
 
 
 def for_lines(comments, line_indices):
@@ -245,9 +299,8 @@ def for_lines(comments, line_indices):
     for c in comments:
         if not c.lines:
             continue
-        # page-scope comments span their whole range, not just the marked ends
-        touched = set(range(c.lines[0], c.lines[-1] + 1)) if c.scope == SCOPE_PAGE \
-            else set(c.lines)
+        # a note spans its whole range, not just the marked ends
+        touched = set(range(c.lines[0], c.lines[-1] + 1))
         if touched & want:
             out.append(c)
     return out

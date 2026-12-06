@@ -243,6 +243,11 @@ merged = R.build_scene("ドン", dict(base, outline_mode="merged"))
 mk = [l.kind for l in merged.layers]
 check("merged: all outlines before any fill",
       mk.index("fill") > max(i for i, k in enumerate(mk) if k == "outline"))
+# which of the two somebody wants is a habit, and no type sets it, so a
+# type switch must not quietly put the cut-apart look back
+check("switching type keeps the outline mode",
+      G.apply_type(dict(base, outline_mode="merged"),
+                   "rumble")["outline_mode"] == "merged")
 three = R.build_scene("ド", dict(base, outlines=[["#000000", 2],
                                                ["#ffffff", 3],
                                                ["#ff0000", 4]]))
@@ -891,6 +896,20 @@ panel._popped = True
 panel._apply_docked_view()
 panel._popped = False
 panel._rng = random.Random(11)
+# Setup's standing answer for letters that overlap (before the history
+# checks below: flipping it is a step like any other)
+check("a new SFX follows Setup: off means the outlines cut apart",
+      panel._fresh_params("impact")["outline_mode"] == "letter")
+store["giongoOutlineMerged"] = "true"
+check("...and on means merged",
+      panel._fresh_params("impact")["outline_mode"] == "merged")
+panel.use_merged_outlines(True)
+check("flipping it in Setup changes the word on screen too",
+      panel.params()["outline_mode"] == "merged"
+      and panel.omode_combo.currentData() == "merged")
+panel.use_merged_outlines(False)
+check("...and back again", panel.params()["outline_mode"] == "letter")
+store.pop("giongoOutlineMerged", None)
 panel.text_edit.setPlainText("ゴゴゴゴ")
 panel.on_auto()
 check("auto switches the type", panel.params()["type"] == "rumble")
@@ -3062,6 +3081,57 @@ panel._params = G.sanitize(dict(G.DEFAULTS))
 panel.text_edit.setPlainText("\u30c9\u30fc\u30fc\u30f3\uff01")
 panel._load_into_widgets()
 panel._refresh_preview()
+
+
+# --- the shadow can be switched off ---------------------------------------
+# It never had a switch. Everything else in the panel does - an outline has a
+# box each, the decorations and the noise lines have an "off" - while the
+# shadow could only be turned off by landing TWO sliders on exactly zero, on a
+# rail holding 161 positions in a docker about 110 px wide.
+panel._params = G.default_params("pop")
+panel._load_into_widgets()
+check("the pop type arrives with a shadow",
+      (panel._params["shadow_dx"], panel._params["shadow_dy"]) == (5.0, 7.0)
+      and panel.shadow_chk.isChecked() is True)
+
+panel.shadow_chk.setChecked(False)
+check("switching it off puts both offsets at zero",
+      panel._params["shadow_dx"] == 0.0 and panel._params["shadow_dy"] == 0.0)
+check("...and the scene holds no shadow at all then",
+      not [l for l in R.build_scene("\u30c9\u30ab\u30fc\u30f3",
+                                    panel._params).layers
+           if l.kind == "shadow"])
+check("...with the rails saying so too",
+      panel._sliders["shadow_dx"][0].value() == 0
+      and panel._sliders["shadow_dy"][0].value() == 0)
+check("...and what only a shadow needs greyed out",
+      panel.shadow_btn.isEnabled() is False
+      and panel._sliders["extrude"][0].isEnabled() is False)
+
+panel.shadow_chk.setChecked(True)
+check("back on is the same shadow, not a default nobody chose",
+      (panel._params["shadow_dx"], panel._params["shadow_dy"]) == (5.0, 7.0))
+
+# a set saved before the switch existed, or shared by somebody else, says
+# what it says - the box reads it rather than being a setting of its own
+panel._params = dict(G.default_params("impact"), shadow_dx=0.0, shadow_dy=0.0)
+panel._load_into_widgets()
+check("a set with no shadow shows the switch off",
+      panel.shadow_chk.isChecked() is False)
+panel.shadow_chk.setChecked(True)
+check("...and switching it on gives it one to see",
+      panel._params["shadow_dx"] != 0.0 or panel._params["shadow_dy"] != 0.0)
+
+# the offsets stay live either way: they ARE the shadow, and a slider going
+# dead under the hand mid-drag is its own bug
+check("the offset rails are never disabled",
+      panel._sliders["shadow_dx"][0].isEnabled()
+      and panel._sliders["shadow_dy"][0].isEnabled())
+panel._sliders["shadow_dx"][0].setValue(0)
+panel._sliders["shadow_dy"][0].setValue(0)
+check("dragging both rails to zero unticks the box by itself",
+      panel.shadow_chk.isChecked() is False)
+
 
 
 print("\npassed %d, failed %d" % (_pass, _fail))

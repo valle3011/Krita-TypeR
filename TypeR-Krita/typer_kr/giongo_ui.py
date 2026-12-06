@@ -331,7 +331,11 @@ _EN = {
                             "around the whole word"),
     "gi_shadow_dx": "Shadow X",
     "gi_shadow_dy": "Shadow Y",
-    "gi_shadow_color": "Shadow",
+    "gi_shadow_on": "Shadow",
+    "gi_shadow_color": "Shadow colour",
+    "gi_shadow_tip": ("Off puts both offsets at zero and remembers where "
+                      "they were, so switching it back on brings the same "
+                      "shadow back."),
     "gi_extrude": "3D steps",
     "gi_shake": "Shake",
     "gi_noise_lines": "Noise lines",
@@ -684,7 +688,11 @@ _DE = {
                             "Kontur um das ganze Wort"),
     "gi_shadow_dx": "Schatten X",
     "gi_shadow_dy": "Schatten Y",
-    "gi_shadow_color": "Schatten",
+    "gi_shadow_on": "Schatten",
+    "gi_shadow_color": "Schattenfarbe",
+    "gi_shadow_tip": ("Aus setzt beide Versätze auf null und merkt sich, wo "
+                      "sie standen \u2014 wieder an holt denselben Schatten "
+                      "zur\u00fcck."),
     "gi_extrude": "3D-Stufen",
     "gi_shake": "Zittern",
     "gi_noise_lines": "Rauschlinien",
@@ -773,6 +781,11 @@ _SHADOW_SLIDERS = [
 ]
 _MACROS = [("power", "gi_power"), ("rough", "gi_rough"),
            ("momentum", "gi_momentum")]
+
+#: what the shadow switch turns back on when there is nothing to remember
+#: - the offsets the "pop" type ships with, which read as a shadow without
+#: being a statement.
+SHADOW_DEFAULT = (5.0, 7.0)
 _TIPS = {"size_start": "gi_size_tip", "size_end": "gi_size_tip",
          "lean": "gi_lean_tip"}
 _BACKGROUNDS = [("check", "gi_bg_check"), ("#ffffff", "gi_bg_white"),
@@ -1605,7 +1618,7 @@ class GiongoPanel(QWidget):
         self._pick_pattern_fn = pick_pattern_fn
         self._families = None
         self._params = G.from_json(self._get("giongoParams", "")) \
-            if self._get("giongoParams", "") else G.default_params("impact")
+            if self._get("giongoParams", "") else self._fresh_params("impact")
         self._history = []
         self._options = []          # [(params, button)]
         self._sliders = {}          # key -> (slider, value label, label, steps)
@@ -2227,7 +2240,10 @@ class GiongoPanel(QWidget):
         self.sec_shadow = _Section("shadow", self._open.get("shadow", False),
                                    self._on_section)
         g = self.sec_shadow.grid
-        g.addWidget(self._slider_strip(_SHADOW_SLIDERS), 0, 0, 1, 3)
+        self.shadow_chk = QCheckBox()
+        self.shadow_chk.toggled.connect(self._on_shadow_toggle)
+        g.addWidget(self.shadow_chk, 0, 0, 1, 3)
+        g.addWidget(self._slider_strip(_SHADOW_SLIDERS), 1, 0, 1, 3)
         nrow = QHBoxLayout()
         self.noise_style_lbl = QLabel()
         nrow.addWidget(self.noise_style_lbl)
@@ -2244,7 +2260,7 @@ class GiongoPanel(QWidget):
             lambda b: self._pick_color(
                 b, lambda c: self._set_param("shadow_color", c)))
         nrow.addWidget(self.shadow_btn)
-        g.addLayout(nrow, 1, 0, 1, 3)
+        g.addLayout(nrow, 2, 0, 1, 3)
         drow = QHBoxLayout()
         self.deco_lbl = QLabel()
         drow.addWidget(self.deco_lbl)
@@ -2254,11 +2270,11 @@ class GiongoPanel(QWidget):
         self.deco_combo.currentIndexChanged.connect(
             lambda _i: self._set_param("deco", self.deco_combo.currentData()))
         drow.addWidget(self.deco_combo, 1)
-        g.addLayout(drow, 2, 0, 1, 3)
+        g.addLayout(drow, 3, 0, 1, 3)
         g.addWidget(self._slider_strip(
             [("deco_n", "gi_deco_n", 0, 60, 1),
              ("deco_size", "gi_deco_size", 1, 100, 1),
-             ("deco_dist", "gi_deco_dist", 0, 150, 1)]), 3, 0, 1, 3)
+             ("deco_dist", "gi_deco_dist", 0, 150, 1)]), 4, 0, 1, 3)
         lay.addWidget(self.sec_shadow)
 
         # --- Save --------------------------------------------------------
@@ -2731,6 +2747,8 @@ class GiongoPanel(QWidget):
             self.omode_combo.setItemText(i, t("gi_outline_" + m))
         self.omode_combo.setToolTip(t("gi_outline_mode_tip"))
         self.shadow_lbl.setText(t("gi_shadow_color"))
+        self.shadow_chk.setText(t("gi_shadow_on"))
+        self.shadow_chk.setToolTip(t("gi_shadow_tip"))
         self.fit_chk.setText(t("gi_fit"))
         self.fit_chk.setToolTip(t("gi_fit_tip"))
         self.insert_vec_btn.setText(t("gi_insert_vec"))
@@ -2840,8 +2858,58 @@ class GiongoPanel(QWidget):
     def _fmt(v, steps):
         return ("%.1f" % v) if steps > 1 else str(int(round(v)))
 
+    def _on_shadow_toggle(self, on):
+        """The one switch the shadow never had.
+
+        Off remembers where the offsets were, so back on is the same
+        shadow rather than a default nobody chose - the second outline's
+        toggle in the docker does it the same way, and for the same
+        reason: zero is what off means here, so something has to hold
+        the number zero replaced.
+        """
+        if self._loading:
+            return
+        if on:
+            dx, dy = getattr(self, "_shadow_was", None) or SHADOW_DEFAULT
+            if not (dx or dy):
+                dx, dy = SHADOW_DEFAULT
+        else:
+            p = self._params
+            if p["shadow_dx"] or p["shadow_dy"]:
+                self._shadow_was = (p["shadow_dx"], p["shadow_dy"])
+            dx = dy = 0.0
+        self._set_shadow(dx, dy)
+
+    def _set_shadow(self, dx, dy):
+        """Both offsets at once, with the rails following."""
+        self._set_param("shadow_dx", float(dx))
+        self._set_param("shadow_dy", float(dy))
+        for key in ("shadow_dx", "shadow_dy"):
+            sl, val, _l, steps, _lk = self._sliders[key]
+            sl.blockSignals(True)
+            sl.setValue(int(round(self._params[key] * steps)))
+            sl.blockSignals(False)
+            val.setText(self._fmt(self._params[key], steps))
+        self._refresh_enabled()
+
     def _refresh_enabled(self):
         p = self._params
+        # The switch follows the offsets rather than being a setting of
+        # its own: a saved set from before it existed, or one shared by
+        # somebody else, says what it says and the box reads it. The two
+        # offsets stay live either way - they are the shadow, and a
+        # slider that goes dead under the hand mid-drag is its own bug.
+        if hasattr(self, "shadow_chk"):
+            on = bool(p["shadow_dx"] or p["shadow_dy"])
+            self.shadow_chk.blockSignals(True)
+            self.shadow_chk.setChecked(on)
+            self.shadow_chk.blockSignals(False)
+            self.shadow_btn.setEnabled(on)
+            self.shadow_lbl.setEnabled(on)
+            sl = self._sliders.get("extrude")
+            if sl:
+                for w in sl[:3]:
+                    w.setEnabled(on)
         self.fill2_btn.setEnabled(p["fill_mode"] == "gradient")
         self.fill2_lbl.setEnabled(p["fill_mode"] == "gradient")
         sl = self._sliders.get("tone_dot")
@@ -2915,7 +2983,8 @@ class GiongoPanel(QWidget):
             btn = {"fill": self.fill_btn, "fill2": self.fill2_btn,
                    "shadow_color": self.shadow_btn}[key]
             self._paint_swatch(btn, value)
-        if key in ("fill_mode", "deco", "noise_lines"):
+        if key in ("fill_mode", "deco", "noise_lines",
+                   "shadow_dx", "shadow_dy"):
             self._refresh_enabled()
         if key == "seed":
             self.seed_spin.blockSignals(True)
@@ -4406,9 +4475,33 @@ class GiongoPanel(QWidget):
         self._load_into_widgets()
         self._schedule()
 
+    def _fresh_params(self, tid):
+        """A new parameter set, with the outline default from Setup.
+
+        Overlapping letters either cut into each other or merge into one
+        shape, and which of the two somebody wants is a habit, not a
+        per-word decision. The dropdown still overrides it for the word
+        in hand; this is only where a new one starts.
+        """
+        p = G.default_params(tid)
+        if self._get("giongoOutlineMerged", "false") == "true":
+            p["outline_mode"] = "merged"
+        return p
+
+    def use_merged_outlines(self, on):
+        """Setup flipped the default - apply it to the word on screen too,
+        so the switch shows what it does instead of only promising it."""
+        self._set_param("outline_mode", "merged" if on else "letter")
+        combo = getattr(self, "omode_combo", None)
+        if combo is not None:
+            combo.blockSignals(True)
+            combo.setCurrentIndex(
+                max(0, combo.findData(self._params["outline_mode"])))
+            combo.blockSignals(False)
+
     def on_reset(self, *_a):
         self._push_history()
-        self._params = G.default_params(self._params.get("type", "impact"))
+        self._params = self._fresh_params(self._params.get("type", "impact"))
         self._load_into_widgets()
         self._schedule()
 

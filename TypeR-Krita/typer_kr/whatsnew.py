@@ -13,6 +13,128 @@ first, and each carries both interface languages, like the rest of the plugin.
 
 #: [(version, {lang: [line, ...]}), ...] - newest first.
 CHANGELOG = [
+    ("1.23", {
+        "en": [
+            "Ctrl+Alt+C now opens a window with three tabs: Color, "
+            "Pattern and Gradient. The tab in front is the fill - "
+            "picking a colour drops a pattern and picking a pattern "
+            "drops the colour, because a text is filled with one or the "
+            "other and a window that allowed both would only raise the "
+            "question of which wins. Two things came out with it that "
+            "had never worked: a pattern chosen for the text never "
+            "reached the canvas at all, and a gradient would have been "
+            "tiled like wallpaper instead of being fitted once across "
+            "the text.",
+            "The Pattern tab opens on the patterns that already exist, "
+            "not on the generator. Patterns holds everything Krita has "
+            "installed; Custom Pattern holds the ones you built, the "
+            "ones you imported from a file, and - the way Krita's own "
+            "Custom Pattern does it - one cut out of the canvas "
+            "selection. Search by name, a preview at the pattern's own "
+            "scale, three to a row whatever they are called, and small "
+            "tiles repeated into their thumbnail instead of blown up "
+            "into a grey smudge. Make your own pattern swaps in the "
+            "generator, with a way back.",
+            "The generator now says what it is making, not only what it "
+            "looks like: Tile 16 px - 39 % ink, under the preview. Both "
+            "are things you can measure on a page, which is what it "
+            "takes to copy a screentone you can see. For dots, Size is "
+            "now the dot's width, as it is a stripe's width and a "
+            "checker cell's width. It used to be the radius, so Size 8 "
+            "drew a 16 px dot and matching an existing tone was "
+            "guesswork.",
+            "A note on a line of the script now comes up for that line "
+            "and goes away again when you leave it. The panel hung off "
+            "a refresh that clicking a row in the table does not go "
+            "through, so the note of the line before stayed up. A note "
+            "that marks several lines now marks those lines instead of "
+            "being read as a note on the whole page, and a quote that "
+            "appears twenty times in a chapter gets no anchor at all "
+            "rather than one across half of it.",
+            "The SFX shadow has an off switch. Until now the only way "
+            "to be rid of it was to bring two sliders to exactly zero "
+            "on a rail with 161 positions. Off remembers where the "
+            "shadow was, on puts it back.",
+            "Setup can decide what happens where two SFX letters "
+            "overlap. By default the nearer letter's outline cuts into "
+            "the one behind it, which is the look American comics use "
+            "and which surprises people who did not ask for it; merged "
+            "draws every outline first and every fill after, so the "
+            "letters become one shape with one outline round it. The "
+            "Giongo tab's own dropdown still decides it per word, and "
+            "switching the SFX type no longer quietly puts the cut "
+            "look back.",
+            "TextShapR can choose the size itself. It is off to begin "
+            "with and only works when the selection says what shape it "
+            "is, because fitting the text to the largest rectangle "
+            "inside the balloon reproduces the size a letterer chose - "
+            "measured against 246 finished bubbles - while a plain "
+            "rectangle drawn round a balloon tells it nothing. Every "
+            "card now says what size it would insert, which is the "
+            "question the cards never answered.",
+        ],
+        "de": [
+            "Strg+Alt+C öffnet jetzt ein Fenster mit drei Reitern: "
+            "Farbe, Muster und Verlauf. Der Reiter, auf dem du stehst, "
+            "ist die Füllung — eine Farbe zu wählen wirft das Muster "
+            "weg und umgekehrt, denn ein Text ist mit dem einen oder "
+            "dem anderen gefüllt, und ein Fenster, das beides erlaubt, "
+            "wirft nur die Frage auf, was gewinnt. Zwei Dinge kamen "
+            "dabei heraus, die nie funktioniert hatten: ein für den "
+            "Text gewähltes Muster kam überhaupt nie auf die Leinwand, "
+            "und ein Verlauf wäre wie Tapete gekachelt worden, statt "
+            "einmal über den Text gelegt zu werden.",
+            "Der Muster-Reiter öffnet mit den Mustern, die es schon "
+            "gibt, nicht mit dem Generator. „Muster“ sind alle, die "
+            "Krita installiert hat; „Eigene Muster“ sind die, die du "
+            "gebaut oder aus einer Datei geholt hast — und, wie Kritas "
+            "eigenes Custom Pattern, eins aus der Leinwandauswahl "
+            "ausgeschnitten. Suche nach Namen, Vorschau in "
+            "Originalgröße, drei pro Reihe, wie lang die Namen auch "
+            "sind, und kleine Kacheln werden fürs Bildchen gekachelt "
+            "statt zu einem grauen Fleck aufgeblasen. „Eigenes Muster "
+            "bauen“ blendet den Generator ein, mit einem Weg zurück.",
+            "Der Generator sagt jetzt, was er baut, nicht nur, wie es "
+            "aussieht: „Kachel 16 px · 39 % Ton“ unter der Vorschau. "
+            "Beides kannst du an einer Vorlage abmessen, und genau das "
+            "braucht man, um ein Raster nachzubauen, das man vor sich "
+            "hat. Bei Punkten ist „Größe“ jetzt die Punktbreite, so wie "
+            "sie bei Streifen die Streifenbreite ist. Vorher war sie "
+            "der Radius: „Größe 8“ malte einen 16 px breiten Punkt, und "
+            "ein vorhandenes Raster zu treffen war Raterei.",
+            "Eine Notiz zu einer Skriptzeile erscheint jetzt zu dieser "
+            "Zeile und verschwindet wieder, wenn du sie verlässt. Das "
+            "Feld hing an einer Auffrischung, durch die ein Klick in "
+            "die Tabelle gar nicht geht — die Notiz der vorigen Zeile "
+            "blieb stehen. Eine Notiz über mehrere Zeilen meint jetzt "
+            "diese Zeilen, statt als Notiz zur ganzen Seite gelesen zu "
+            "werden, und ein Zitat, das zwanzigmal im Kapitel vorkommt, "
+            "bekommt lieber gar keinen Anker als einen über das halbe "
+            "Kapitel.",
+            "Der SFX-Schatten hat einen Ausschalter. Bisher wurde man "
+            "ihn nur los, indem man zwei Regler auf exakt null brachte "
+            "— auf einer Schiene mit 161 Positionen. Aus merkt sich, wo "
+            "der Schatten war, An holt ihn zurück.",
+            "In Setup lässt sich festlegen, was passiert, wo sich zwei "
+            "SFX-Zeichen überlappen. Voreingestellt schneidet die "
+            "Kontur des vorderen Zeichens in das dahinter — der Look "
+            "amerikanischer Comics, der aber überrascht, wenn man ihn "
+            "nicht bestellt hat. Zusammengefasst werden erst alle "
+            "Konturen und dann alle Füllungen gezeichnet, die Zeichen "
+            "werden eine Form mit einer Kontur außen herum. Das Feld im "
+            "Giongo-Tab entscheidet weiterhin pro Wort, und ein "
+            "Typwechsel stellt den geschnittenen Look nicht mehr "
+            "heimlich zurück.",
+            "TextShapR kann die Größe selbst wählen. Es ist zunächst "
+            "aus und greift nur, wenn die Auswahl ihre Form verrät: den "
+            "Text in das größte Rechteck innerhalb der Blase zu passen "
+            "trifft die Größe, die ein Letterer gewählt hat — an 246 "
+            "fertigen Blasen gemessen —, während ein einfaches Rechteck "
+            "um eine Blase herum nichts darüber verrät. Jede Karte sagt "
+            "jetzt außerdem, in welcher Größe sie einfügen würde; das "
+            "war die Frage, die die Karten nie beantwortet haben.",
+        ],
+    }),
     ("1.22.7", {
         "en": [
             "Ctrl+Alt+C opens the text colour dialog. Choosing a colour "
