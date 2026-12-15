@@ -2,3 +2,10 @@ __pycache__/
 *.pyc
 *.zip
 *.rar
+
+# the setup script downloads these
+bubblr-ai/.venv/
+bubblr-ai/models/*.onnx
+bubblr-ai/models/*.promoted
+bubblr-ai/models/config.json
+bubblr-ai/models/preprocessor_config.json
