@@ -87,6 +87,7 @@ from . import patternfind as PFIND
 from . import whatsnew as WN
 from . import comments as CM
 from . import bubbles as BB
+from . import outlines as OL
 from . import balloons as BAL
 from . import ai_backend as AB
 
@@ -94,21 +95,25 @@ from . import ai_backend as AB
 # Human-facing version number for this build (bump on releases).
 # Version scheme: a real feature update bumps the minor (1.7 → 1.8 → 1.9 →
 # 1.10 …); a pure bug-fix release bumps a third patch number (1.8 → 1.8.1 …).
-VERSION = "1.23"
+VERSION = "1.24"
 
 # BubblR (the AI bubble-detection tab) is still experimental and depends on the
 # external BubblR-AI model. It is LOCKED OFF in public releases: the tab is
 # hidden, its enable toggle is not shown, and the Batch tab's "Detect" button
 # goes away with it. All the BubblR code stays in place, just dormant.
 #
-# The lock is ON unless a file named `bubblr_dev` sits next to this one. That
-# way the published source is locked by DEFAULT — the old arrangement was a
-# hand-edited `= False` that every sync to the public repo carried along, which
-# is exactly how it ended up published unlocked. The marker is not in the repo
-# and `xcopy`/`cp` never delete it, so a dev machine stays unlocked across
-# updates. Delete the marker to see what everyone else sees.
-BUBBLR_LOCKED = not os.path.exists(
-    os.path.join(os.path.dirname(os.path.abspath(__file__)), "bubblr_dev"))
+# BubblR is published as of 1.24, so the lock is off for everyone.
+#
+# It used to be ON unless a file named `bubblr_dev` sat next to this one -
+# locked by default, because the arrangement before that was a hand-edited
+# `= False` which every sync to the public repo carried along, and that is
+# exactly how it once went out unlocked before it was ready. It is ready now,
+# with the caveat the changelog states: it finds most balloons and sometimes
+# marks something that is not one.
+#
+# The constant stays, and the three places that read it stay, so putting the
+# tab away again is one line here rather than a hunt through the docker.
+BUBBLR_LOCKED = False
 
 # Build stamp = a short hash of THIS file's bytes, plus its timestamp.
 #
@@ -214,7 +219,19 @@ BUILTIN_KEYS = (
     # mid-page. Krita's own Ctrl+Alt+C (canvas size) loses it while the
     # docker is up: the watcher accepts the ShortcutOverride.
     ("Ctrl+Alt+C", "on_pick_color", "key_text_color"),
+    # The page run. It is the one thing you do with the page in front of
+    # you rather than with the docker, so it should not need the docker:
+    # mark the balloons, press this, look, insert.
+    ("Ctrl+Alt+B", "open_batch_window", "key_batch_window"),
 )
+
+#: The padding a fresh install starts with, per axis, in percent.
+#: Swept over 246 finished balloons with the room measured honestly:
+#: 4 %% at the sides and 24 %% above and below puts the median size
+#: exactly on the letterer's own and 49 %% of bubbles within 15 %% of it,
+#: against 45 %% for the 12 %% both ways it used to be.
+PAD_SIDE_DEFAULT = 4
+PAD_UPDOWN_DEFAULT = 24
 
 #: how far one press moves an outline. Outlines live between about 2 and
 #: 12 px, so a pixel a press is the right grain; holding the key repeats.
@@ -716,6 +733,7 @@ LANG = {
         "key_outline2_wider": "2nd outline wider",
         "key_outline2_narrower": "2nd outline narrower",
         "key_text_color": "Pick the text color",
+        "key_batch_window": "Fill the page (batch window)",
         "st_outline_on": "Outline on.",
         "st_outline_off": "Outline off.",
         "st_outline_w": "Outline: {px} px",
@@ -1088,6 +1106,8 @@ LANG = {
         "size_tip": "With auto-fit on: the largest allowed size.\nOtherwise: a fixed size.",
         "color_btn": "Color …",
         "padding": "Inner padding (%):",
+        "padding_v": "top/bottom (%):",
+        "padding_v_tip": ("How much air above and below. Far more than at the sides: measured on 222 finished balloons, 4.0 % of the page width at the sides and 7.5 % above and below - and the usual guidance says the same (30 px / 60 px in a round balloon)."),
         "padding_tip": "Space between the text and the edge of the selection.",
         "spacing": "Line spacing (%):",
         "outline": "Outline",
@@ -1332,6 +1352,8 @@ LANG = {
                                  "copies. Off: every insert adds a new layer."),
         "st_replaced": "Replaced previous layer.",
         # optional character level for presets
+        "batch_auto_chk": "Batch picks the size from the balloon",
+        "batch_auto_tip": ("A marked balloon carries its own outline, and the size that fits inside it is the size a letterer chose - measured, the median is exactly theirs. Off, a run uses Max size instead."),
         "sfx_merge_chk": "SFX: merge the outlines of overlapping letters",
         "sfx_merge_chk_tip": ("Off (default): where two letters overlap, the "
                               "nearer one's outline cuts into the one behind "
@@ -1632,6 +1654,23 @@ LANG = {
         "panel_setup_general": "General",
         "panel_shapr": "TextShapR",
         "panel_sfx": "SFX Helper",
+        "fill_outline": "Outline",
+        "fill_outline_tip": ("Rings around the letters, innermost first. "
+                             "As many as you like \u2014 each one is another "
+                             "copy of the text, so a page full of them is a "
+                             "page that takes its time."),
+        "fill_outline_add": "+ Another outline",
+        "fill_outline_n": "{n}.",
+        "fill_outline_drop": "Remove this outline",
+        "panel_ai_setup": "Bubble detection",
+        "ai_hint": ("Where the balloon detector lives and what it is told. "
+                    "It is used by the Batch window's \u201cFind balloons\u201d "
+                    "and by the BubblR tab \u2014 the settings are here so they "
+                    "can be reached without switching that tab on."),
+        "ai_dir_btn": "Choose the AI folder\u2026",
+        "ai_dir_missing": ("No AI folder found \u2014 only the built-in "
+                           "detector is available."),
+        "bp_backend": "Detector:",
         "panel_layout_sizes": "Layout & sizes",
         "exp_section": "Experimental",
         "enable_bubblr": "Enable BubblR (automatic bubble detection)",
@@ -1752,6 +1791,12 @@ LANG = {
                           "training sample into the ai folder's dataset."),
         "bp_pick_ai": "Select the BubblR 'ai' folder",
         "st_bp_no_script": "Load a script on the Type tab first.",
+        "bw_size": "Size",
+        "bw_size_to": "to",
+        "bw_size_tip": ("The range a page run may pick a size from. The "
+                        "Style tab's size is for the line you are typing "
+                        "and has no say here. A bubble that cannot hold "
+                        "the smallest size is left for you."),
         "st_bp_unsupported": ("Unsupported image: {model}/{depth} – only "
                               "8-bit RGBA or grayscale documents work."),
         "st_bp_detected": "{n} box(es) detected.",
@@ -1885,6 +1930,7 @@ LANG = {
         "key_outline2_wider": "2. Kontur breiter",
         "key_outline2_narrower": "2. Kontur schmaler",
         "key_text_color": "Textfarbe wählen",
+        "key_batch_window": "Seite füllen (Stapel-Fenster)",
         "st_outline_on": "Kontur an.",
         "st_outline_off": "Kontur aus.",
         "st_outline_w": "Kontur: {px} px",
@@ -2266,6 +2312,8 @@ LANG = {
         "size_tip": "Bei aktiver Auto-Anpassung: größte erlaubte Schriftgröße.\nSonst: feste Schriftgröße.",
         "color_btn": "Farbe …",
         "padding": "Innenabstand (%):",
+        "padding_v": "oben/unten (%):",
+        "padding_v_tip": ("Wie viel Luft oben und unten. Deutlich mehr als seitlich: an 222 fertigen Blasen gemessen 4,0 % der Seitenbreite seitlich und 7,5 % oben/unten — und die übliche Lehre sagt dasselbe (30 px / 60 px bei runder Blase)."),
         "padding_tip": "Luft zwischen Text und Rand der Auswahl.",
         "spacing": "Zeilenabstand (%):",
         "outline": "Kontur",
@@ -2643,6 +2691,8 @@ LANG = {
                                  "jedes Einfügen erzeugt eine neue Ebene."),
         "st_replaced": "Vorherige Ebene ersetzt.",
         # optional character level for presets
+        "batch_auto_chk": "Stapel wählt die Größe aus der Blase",
+        "batch_auto_tip": ("Eine markierte Blase bringt ihre eigene Form mit, und die Größe, die darin Platz hat, ist die, die ein Letterer gewählt hätte — gemessen trifft der Median genau. Aus nimmt ein Lauf die Max.-Größe."),
         "sfx_merge_chk": "SFX: Konturen überlappender Zeichen zusammenfassen",
         "sfx_merge_chk_tip": ("Aus (Standard): wo sich zwei Zeichen "
                               "überlappen, schneidet die Kontur des vorderen "
@@ -2971,6 +3021,23 @@ LANG = {
         "panel_setup_general": "Allgemein",
         "panel_shapr": "TextShapR",
         "panel_sfx": "SFX Helper",
+        "fill_outline": "Kontur",
+        "fill_outline_tip": ("Ringe um die Buchstaben, der innerste zuerst. "
+                             "So viele du willst \u2014 jeder ist eine "
+                             "weitere Kopie des Textes, eine Seite voll "
+                             "davon l\u00e4sst sich also Zeit."),
+        "fill_outline_add": "+ Noch eine Kontur",
+        "fill_outline_n": "{n}.",
+        "fill_outline_drop": "Diese Kontur entfernen",
+        "panel_ai_setup": "Blasen-Erkennung",
+        "ai_hint": ("Wo der Blasen-Erkenner liegt und was man ihm sagt. Ihn "
+                    "benutzen \u201eBlasen suchen\u201c im Stapel-Fenster und "
+                    "der BubblR-Tab \u2014 die Einstellungen stehen hier, damit "
+                    "man sie erreicht, ohne den Tab einzuschalten."),
+        "ai_dir_btn": "AI-Ordner w\u00e4hlen\u2026",
+        "ai_dir_missing": ("Kein AI-Ordner gefunden \u2014 es gibt nur die "
+                           "eingebaute Erkennung."),
+        "bp_backend": "Erkennung:",
         "panel_layout_sizes": "Layout & Größen",
         "exp_section": "Experimentell",
         "enable_bubblr": "BubblR aktivieren (automatische Bubble-Erkennung)",
@@ -3097,6 +3164,13 @@ LANG = {
                           "speichern."),
         "bp_pick_ai": "BubblR-'ai'-Ordner auswählen",
         "st_bp_no_script": "Bitte zuerst ein Skript im Type-Tab laden.",
+        "bw_size": "Größe",
+        "bw_size_to": "bis",
+        "bw_size_tip": ("Der Bereich, aus dem ein Seitenlauf die Größe "
+                        "wählen darf. Die Größe im Style-Tab gilt der Zeile, "
+                        "die du gerade tippst, und hat hier nichts zu sagen. "
+                        "Eine Blase, in die nicht einmal die kleinste Größe "
+                        "passt, bleibt für dich liegen."),
         "st_bp_unsupported": ("Nicht unterstütztes Bild: {model}/{depth} – "
                               "nur 8-Bit-RGBA- oder Graustufen-Dokumente "
                               "funktionieren."),
@@ -3680,7 +3754,27 @@ def _make_measurer(family, line_spacing, bold=False, italic=False):
     return measurer
 
 
+def _style_rings(o):
+    """The rings a settings dict wants, innermost first.
+
+    `rings` when it has one, the two old fields otherwise - which is
+    what every style saved before this still carries, and what a preset
+    written by an older version hands back.
+    """
+    if not o.get("outline"):
+        return []
+    if o.get("rings"):
+        return OL.normalise(o["rings"])
+    return OL.from_legacy(o.get("outline_color"), o.get("outline_px", 0.0),
+                          o.get("outline2_color"), o.get("outline2_px", 0.0))
+
+
 def _hex(color):
+    # a ring's colour travels as a QColor from the style and as a hex
+    # string from a saved one; both end up here, and one of them is
+    # already the answer
+    if isinstance(color, str):
+        return color
     return "#{:02x}{:02x}{:02x}".format(color.red(), color.green(), color.blue())
 
 
@@ -3765,7 +3859,7 @@ def _build_svg(text_lines, line_pos, block_start, font_px, family, color, line_h
                bold=False, italic=False, underline=False,
                shadow=False, shadow_color=None, shadow_dx=0.0, shadow_dy=0.0,
                vertical=False, ligatures=True,
-               outline2_color=None, outline2_px=0.0):
+               outline2_color=None, outline2_px=0.0, rings=None):
     """SVG with optional shadow, optional (double) outline and style (bold/
     italic/underline). Alignment is baked into `line_pos` (per-line absolute
     position along the line axis) and the text uses the default 'start' anchor,
@@ -3777,35 +3871,30 @@ def _build_svg(text_lines, line_pos, block_start, font_px, family, color, line_h
     renderer (no filter/paint-order needed).
     """
     fill_hex = _hex(color)
-    has_outline = bool(outline) and outline_color is not None and outline_px > 0
-    # the 2nd outline is part of the outline feature: turning the outline off
-    # turns it off too (it is not an independent effect).
-    has_outline2 = (bool(outline) and outline2_color is not None
-                    and outline2_px > 0)
+    # Any number of rings, innermost first - the two old arguments are
+    # simply its first two entries when no list is handed over. Turning
+    # the outline off turns all of them off: they are one feature.
+    rings = OL.normalise(
+        rings if rings is not None
+        else OL.from_legacy(outline_color, outline_px,
+                            outline2_color, outline2_px)) if outline else []
     body = ""
     if shadow and shadow_color is not None and (shadow_dx or shadow_dy):
         sh = _hex(shadow_color)
-        # the shadow takes the WIDEST outline so it keeps the full silhouette
-        sw = max(outline_px if has_outline else 0.0,
-                 outline2_px if has_outline2 else 0.0)
+        # the shadow takes the WIDEST ring so it keeps the full silhouette
+        sw = OL.widest(rings)
         body += _text_element(text_lines, line_pos, block_start, line_h, font_px,
                               family, fill_hex=sh,
                               stroke_hex=(sh if sw > 0 else None), stroke_w=sw,
                               bold=bold, italic=italic, underline=underline,
                               dx=shadow_dx, dy=shadow_dy, vertical=vertical,
                               ligatures=ligatures)
-    if has_outline2:                       # outer outline, under the inner one
-        o2 = _hex(outline2_color)
+    # widest first: each ring is a copy of the whole text stroked at its
+    # own width, so a narrow one laid down first would be buried
+    for _col, _w in OL.draw_order(rings):
+        _c = _hex(_col)
         body += _text_element(text_lines, line_pos, block_start, line_h, font_px,
-                              family, fill_hex=o2, stroke_hex=o2,
-                              stroke_w=outline2_px,
-                              bold=bold, italic=italic, underline=underline,
-                              vertical=vertical, ligatures=ligatures)
-    if has_outline:
-        ol = _hex(outline_color)
-        body += _text_element(text_lines, line_pos, block_start, line_h, font_px,
-                              family, fill_hex=ol, stroke_hex=ol,
-                              stroke_w=outline_px,
+                              family, fill_hex=_c, stroke_hex=_c, stroke_w=_w,
                               bold=bold, italic=italic, underline=underline,
                               vertical=vertical, ligatures=ligatures)
     body += _text_element(text_lines, line_pos, block_start, line_h, font_px,
@@ -3917,7 +4006,8 @@ def _render_text_raster(text_lines, line_pos, block_start, font_px, family,
                         pattern_img, pattern_scale,
                         soft, soft_color, soft_px, soft_blur, soft_pattern,
                         fill_pattern=None, fill_scale=100,
-                        pattern_target="outline1", fill_stretch=False):
+                        pattern_target="outline1", fill_stretch=False,
+                        rings=None):
     """Render the text block to an ARGB QImage for the raster insert path (used
     when the text and/or outline is pattern-filled and/or has a soft/blurred
     halo — none of those can be a Krita vector paint). Returns (img, ox, oy)
@@ -3934,8 +4024,14 @@ def _render_text_raster(text_lines, line_pos, block_start, font_px, family,
         for (x0, x1, base) in underlines:
             path.addRect(QRectF(x0, base + uw * 1.5, x1 - x0, uw))
 
-    o1 = float(outline_px) if (outline and outline_color is not None) else 0.0
-    o2 = float(outline2_px) if (outline and outline2_color is not None) else 0.0
+    # any number of rings, innermost first; the two old arguments are
+    # its first two entries when no list was handed over
+    rings = OL.normalise(rings) if rings is not None else OL.from_legacy(
+        outline_color, outline_px, outline2_color, outline2_px)
+    if not outline:
+        rings = []
+    o1 = rings[0][1] if rings else 0.0
+    o2 = rings[1][1] if len(rings) > 1 else 0.0
     soft_w = float(soft_px) if soft else 0.0
     soft_bl = float(soft_blur) if soft else 0.0
     soft_ext = (soft_w + 2.0 * soft_bl) if soft else 0.0
@@ -3945,7 +4041,7 @@ def _render_text_raster(text_lines, line_pos, block_start, font_px, family,
     rect = path.boundingRect()
     if shadow and (sdx or sdy):
         rect = rect.united(path.boundingRect().translated(sdx, sdy))
-    spread = max(o1, o2) / 2.0 + soft_ext + 3.0
+    spread = OL.widest(rings) / 2.0 + soft_ext + 3.0
     ox = int(math.floor(rect.left() - spread))
     oy = int(math.floor(rect.top() - spread))
     w = max(1, int(math.ceil(rect.right() + spread)) - ox)
@@ -3955,14 +4051,17 @@ def _render_text_raster(text_lines, line_pos, block_start, font_px, family,
     _pat_brush = (_scaled_pattern_brush(pattern_img, pattern_scale)
                   if pattern_img is not None and not pattern_img.isNull()
                   else None)
-    o1_brush = (_pat_brush if _pat_brush is not None
-                and pattern_target in ("outline1", "both")
-                else QBrush(outline_color if outline_color is not None
-                            else QColor(0, 0, 0)))
-    o2_brush = (_pat_brush if _pat_brush is not None
-                and pattern_target in ("outline2", "both")
-                else QBrush(QColor(outline2_color) if outline2_color is not None
-                            else QColor(0, 0, 0)))
+
+    def _ring_brush(index, col):
+        """The pattern goes on the ring the user aimed it at; the rest
+        keep their own colour. Only the first two rings can be aimed at,
+        because that is what the pattern target has ever been able to
+        name - a third ring is a solid colour until it can."""
+        want = {"outline1": (0,), "outline2": (1,),
+                "both": (0, 1)}.get(pattern_target, ())
+        if _pat_brush is not None and index in want:
+            return _pat_brush
+        return QBrush(QColor(col) if col is not None else QColor(0, 0, 0))
 
     img = QImage(w, h, QImage.Format.Format_ARGB32)
     img.fill(0)
@@ -3986,16 +4085,16 @@ def _render_text_raster(text_lines, line_pos, block_start, font_px, family,
         sp.translate(sdx, sdy)
         p.fillPath(sp, QBrush(shadow_color if shadow_color is not None
                               else QColor(0, 0, 0)))
-    if o2 > 0:
-        pen2 = QPen(o2_brush, o2)
-        pen2.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
-        pen2.setCapStyle(Qt.PenCapStyle.RoundCap)
-        p.strokePath(path, pen2)
-    if o1 > 0:
-        pen = QPen(o1_brush, o1)
-        pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
-        pen.setCapStyle(Qt.PenCapStyle.RoundCap)
-        p.strokePath(path, pen)
+    # widest first, so a narrow ring is not buried by a wider one
+    _order = sorted(range(len(rings)), key=lambda i: -rings[i][1])
+    for _i in _order:
+        _col, _w = rings[_i]
+        if _w <= 0:
+            continue
+        _pen = QPen(_ring_brush(_i, _col), _w)
+        _pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
+        _pen.setCapStyle(Qt.PenCapStyle.RoundCap)
+        p.strokePath(path, _pen)
     if fill_pattern is not None and not fill_pattern.isNull():
         p.fillPath(path, _fill_brush(fill_pattern, fill_scale, fill_stretch,
                                      path.boundingRect()))
@@ -4445,6 +4544,7 @@ def insert_text_layer(line, font_family, font_px, color, auto_fit,
                       hyphenate=False, hyph_lang="en", replace_existing=False,
                       box=None, comic=False, crossbar_i=False, vertical=False,
                       ligatures=True, outline2_color=None, outline2_px=0.0,
+                      rings=None,
                       pattern_img=None, pattern_scale=100, soft=False,
                       soft_color=None, soft_px=0.0, soft_blur=0.0,
                       soft_pattern=False, fill_pattern=None, fill_scale=100,
@@ -4646,7 +4746,8 @@ def insert_text_layer(line, font_family, font_px, color, auto_fit,
                 bold=bold, italic=italic, underline=underline,
                 shadow=shadow, shadow_color=shadow_color, shadow_dx=shadow_dx,
                 shadow_dy=shadow_dy, vertical=False, ligatures=ligatures,
-                outline2_color=outline2_color, outline2_px=outline2_px)
+                outline2_color=outline2_color, outline2_px=outline2_px,
+                rings=rings)
             try:
                 grp = _insert_vector_clip_pattern(
                     doc, svg_v, label, text_lines, line_pos, block_start,
@@ -4669,7 +4770,7 @@ def insert_text_layer(line, font_family, font_px, color, auto_fit,
                 soft, soft_color, soft_px, soft_blur,
                 (soft_pattern and has_pattern),
                 (fill_pattern if has_fill_pattern else None), fill_scale,
-                pattern_target, fill_stretch)
+                pattern_target, fill_stretch, rings=rings)
             node = _paint_layer_from_image(doc, img, ox, oy, label)
         except Exception as exc:  # pragma: no cover - Krita-version dependent
             return False, "st_create_fail", {"exc": exc}
@@ -4685,7 +4786,8 @@ def insert_text_layer(line, font_family, font_px, color, auto_fit,
                      shadow=shadow, shadow_color=shadow_color,
                      shadow_dx=shadow_dx, shadow_dy=shadow_dy,
                      vertical=vertical, ligatures=ligatures,
-                     outline2_color=outline2_color, outline2_px=outline2_px)
+                     outline2_color=outline2_color, outline2_px=outline2_px,
+                     rings=rings)
 
     try:
         root = doc.rootNode()
@@ -4726,19 +4828,23 @@ def insert_text_layer(line, font_family, font_px, color, auto_fit,
 
 def grab_gray(doc):
     """Return (gray_bytes, w, h) of the flattened document, or
-    (None, colorModel, colorDepth) when unsupported. 8-bit RGBA (BGRA byte
-    order -> the green channel is a good luminance stand-in for B/W manga)
-    and 8-bit grayscale are supported."""
+    (None, colorModel, colorDepth) when unsupported.
+
+    RGBA and grayscale are read at 8 and at 16 bit; which byte of a pixel
+    carries the grey is BB.PIXEL_LAYOUT's business. A 16-bit page used to be
+    refused here, which made BubblR unusable on a whole run of chapters -
+    the detector only ever sees a grey image anyway, so there was nothing to
+    refuse. Floating-point documents still are: see gray_from_pixels.
+    """
     model = doc.colorModel()
     depth = doc.colorDepth()
-    if depth != "U8" or model not in ("RGBA", "GRAYA"):
+    if (model, depth) not in BB.PIXEL_LAYOUT:
         return None, model, depth
     w, h = doc.width(), doc.height()
     data = bytes(doc.pixelData(0, 0, w, h))
-    if model == "RGBA":
-        gray = data[1::4]
-    else:
-        gray = data[0::2]
+    gray = BB.gray_from_pixels(data, model, depth)
+    if gray is None or len(gray) != w * h:
+        return None, model, depth
     return gray, w, h
 
 
@@ -5225,6 +5331,7 @@ class TextPreview(QWidget):
             "outline_px": float(d.outline_spin.value()),
             "outline2_color": QColor(d._outline2_color),
             "outline2_px": float(d.outline2_spin.value()),
+            "rings": d._all_rings(),
             "shadow": d.shadow_chk.isChecked(),
             "shadow_color": QColor(d._shadow_color),
             "shadow_dx": float(d.shadow_x_spin.value()),
@@ -5601,20 +5708,17 @@ class TextPreview(QWidget):
         _obr = (_scaled_pattern_brush(
                     out_pat, o.get("outline_pattern_scale", 100) * scale)
                 if out_pat is not None else None)
-        if o["outline"] and o.get("outline2_px", 0) > 0:   # outer, drawn first
-            b2 = _obr if (_obr is not None and _tgt in ("outline2", "both")) \
-                else QBrush(o["outline2_color"])
-            pen2 = QPen(b2, max(0.5, o["outline2_px"] * scale))
-            pen2.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
-            pen2.setCapStyle(Qt.PenCapStyle.RoundCap)
-            p.strokePath(path, pen2)
-        if o["outline"] and o["outline_px"] > 0:
-            b1 = _obr if (_obr is not None and _tgt in ("outline1", "both")) \
-                else QBrush(o["outline_color"])
-            pen = QPen(b1, max(0.5, o["outline_px"] * scale))
-            pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
-            pen.setCapStyle(Qt.PenCapStyle.RoundCap)
-            p.strokePath(path, pen)
+        _rings = _style_rings(o)
+        _want = {"outline1": (0,), "outline2": (1,),
+                 "both": (0, 1)}.get(_tgt, ())
+        for _i in sorted(range(len(_rings)), key=lambda i: -_rings[i][1]):
+            _col, _w = _rings[_i]
+            _br = (_obr if (_obr is not None and _i in _want)
+                   else QBrush(QColor(_col)))
+            _pen = QPen(_br, max(0.5, _w * scale))
+            _pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
+            _pen.setCapStyle(Qt.PenCapStyle.RoundCap)
+            p.strokePath(path, _pen)
         if fill_pat is not None:
             p.fillPath(path, _fill_brush(
                 fill_pat, o.get("fill_scale", 100) * scale,
@@ -5758,18 +5862,12 @@ class ShapeCard(QFrame):
             sp = QPainterPath(path)
             sp.translate(o["shadow_dx"] * s, o["shadow_dy"] * s)
             p.fillPath(sp, QBrush(o["shadow_color"]))
-        if o["outline"] and o.get("outline2_px", 0) > 0:   # outer, drawn first
-            pen2 = QPen(o["outline2_color"])
-            pen2.setWidthF(max(0.5, o["outline2_px"] * s))
-            pen2.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
-            pen2.setCapStyle(Qt.PenCapStyle.RoundCap)
-            p.strokePath(path, pen2)
-        if o["outline"] and o["outline_px"] > 0:
-            pen = QPen(o["outline_color"])
-            pen.setWidthF(max(0.5, o["outline_px"] * s))
-            pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
-            pen.setCapStyle(Qt.PenCapStyle.RoundCap)
-            p.strokePath(path, pen)
+        for _col, _w in _style_rings(o):
+            _pen = QPen(QColor(_col))
+            _pen.setWidthF(max(0.5, _w * s))
+            _pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
+            _pen.setCapStyle(Qt.PenCapStyle.RoundCap)
+            p.strokePath(path, _pen)
         p.fillPath(path, QBrush(o["color"]))
 
         # number badge (top-right) + selection frame
@@ -5968,7 +6066,8 @@ class TextShapRWidget(QWidget):
 
     def _box(self):
         """Box to fit into: the selection, else the whole image, else a
-        default box (no document open). Returns (w, h, has_doc, shape, rows)
+        default box (no document open). Returns (w, h, has_doc, shape,
+        rows, spans)
         where shape is 'round' for a roughly elliptical selection, else
         'rect'/None, and rows is its sampled outline (see `_sel_shape`) or
         None when there is no selection to sample."""
@@ -5977,17 +6076,18 @@ class TextShapRWidget(QWidget):
         except Exception:
             doc = None
         if doc is None:
-            return 400.0, 300.0, False, None, None
+            return 400.0, 300.0, False, None, None, None
         sel = doc.selection()
         if sel is not None:
             try:
                 w, h = float(sel.width()), float(sel.height())
                 if w > 0 and h > 0:
-                    kind, rows = self._sel_shape(sel)
-                    return w, h, True, kind, rows
+                    kind, rows, spans = self._sel_shape(sel)
+                    return w, h, True, kind, rows, spans
             except Exception:
                 pass
-        return float(doc.width()), float(doc.height()), True, None, None
+        return (float(doc.width()), float(doc.height()), True,
+                None, None, None)
 
     #: How many rows of the selection are sampled for its outline profile.
     #: A speech balloon's silhouette is smooth, so a couple of dozen samples
@@ -6010,24 +6110,64 @@ class TextShapRWidget(QWidget):
             if not data or len(data) < w * h:
                 return "rect", None
             col_step = max(1, w // 160)         # bound the work on huge selections
-            rows = []
-            for i in range(cls._SHAPE_ROWS):
-                y = min(h - 1, int((i + 0.5) / cls._SHAPE_ROWS * h))
+            sub = max(1, min(4, h // cls._SHAPE_ROWS))
+            marked = total = 0
+            rows, spans = [], []
+
+            def run_of(y):
+                """(first, last, columns) of the longest marked run in
+                row `y`. A row's total marked width is not a usable
+                width - it can be two lobes with a gap - and it does not
+                say where the width sits either."""
                 base = y * w
-                marked = total = 0
+                best_a = best_b = cur_a = -1
+                best_n = at = 0
+                hits = 0
                 for x in range(0, w, col_step):
-                    total += 1
                     if data[base + x]:
-                        marked += 1
-                rows.append(marked / float(total) if total else 0.0)
+                        hits += 1
+                        if cur_a < 0:
+                            cur_a = at
+                        if at - cur_a + 1 > best_n:
+                            best_n = at - cur_a + 1
+                            best_a, best_b = cur_a, at
+                    else:
+                        cur_a = -1
+                    at += 1
+                return best_a, best_b, max(1, at), hits, at
+
+            for i in range(cls._SHAPE_ROWS):
+                # the wrap asks how wide the balloon is ON THIS LINE, so
+                # the profile is one row's own width, as it always was
+                mid = min(h - 1, int((i + 0.5) / cls._SHAPE_ROWS * h))
+                a, b, cols, hits, seen = run_of(mid)
+                marked += hits
+                total += seen
+                rows.append(((b - a + 1) / float(cols)) if b >= a else 0.0)
+                # the SIZE asks what width a rectangle gets across the
+                # whole band, which is what every row in it shares
+                lo, hi = 0.0, 1.0
+                for k in range(sub):
+                    y = min(h - 1, int((i + (k + 0.5) / sub)
+                                       / cls._SHAPE_ROWS * h))
+                    a2, b2, cols2, _hits, _seen = run_of(y)
+                    if b2 < a2:
+                        lo, hi = 0.0, 0.0
+                        break
+                    lo = max(lo, a2 / float(cols2))
+                    hi = min(hi, (b2 + 1) / float(cols2))
+                    if hi <= lo:
+                        lo, hi = 0.0, 0.0
+                        break
+                spans.append((lo, hi))
             widest = max(rows) if rows else 0.0
             if widest <= 0:
-                return "rect", None
+                return "rect", None, None
             profile = [r / widest for r in rows]
-            frac = sum(rows) / len(rows)        # marked area / bounding box
-            return ("round" if frac < 0.9 else "rect"), profile
+            frac = marked / float(total) if total else 0.0
+            return ("round" if frac < 0.9 else "rect"), profile, spans
         except Exception:
-            return "rect", None
+            return "rect", None, None
 
     def _opts(self):
         d = self._docker
@@ -6044,6 +6184,7 @@ class TextShapRWidget(QWidget):
             "outline_px": float(d.outline_spin.value()),
             "outline2_color": QColor(d._outline2_color),
             "outline2_px": float(d.outline2_spin.value()),
+            "rings": d._all_rings(),
             "shadow": d.shadow_chk.isChecked(),
             "shadow_color": QColor(d._shadow_color),
             "shadow_dx": float(d.shadow_x_spin.value()),
@@ -6100,7 +6241,15 @@ class TextShapRWidget(QWidget):
                                   d.italic_chk.isChecked())
         mode = self._MODES[max(0, self._mode_group.checkedId())]
         if self.auto_shape_btn.isChecked() and sel_shape == "round":
-            mode = "round"          # elliptical selection -> fit an ellipse
+            # An elliptical selection gets an ellipse fitted into it.
+            # A batch run was briefly made to force this, on a
+            # measurement that turned out to be an artefact of the
+            # bench's own measurer: with that fixed, the mode makes no
+            # difference to the SIZE (1.02-1.03 either way) and the
+            # round fit is the WORSE one for the arrangement (its own
+            # shape first 31 % of the time against 36-38 %). So it
+            # stays what the user asked for.
+            mode = "round"
         if max_px is None:
             max_px = d.size_spin.value()
             last = getattr(d, "_last_insert_px", None)
@@ -6162,7 +6311,7 @@ class TextShapRWidget(QWidget):
             pass
 
     def _auto_px(self, clean, mask, measurer, box_w, box_h,
-                 sel_shape, sel_rows):
+                 sel_shape, sel_rows, sel_spans=None):
         """The size the bubble itself asks for, or None.
 
         The largest size the text fits at inside the biggest rectangle
@@ -6176,13 +6325,14 @@ class TextShapRWidget(QWidget):
         d = self._docker
         if not self._shaped(sel_shape, sel_rows):
             return None             # see _shaped: a rectangle says nothing
-        iw, ih = L.inner_rect(box_w, box_h, sel_shape or "rect", sel_rows)
+        iw, ih = L.inner_rect(box_w, box_h, sel_shape or "rect", sel_rows,
+                              spans=sel_spans)
         if iw < 4 or ih < 4:
             return None
         try:
             px, _lines, _lh, _a, _d2, fitted = L.fit_text(
                 clean, measurer, iw, ih, AUTO_SIZE_MAX_PX, SHAPER_MIN_PX,
-                d.pad_spin.value() / 100.0, shape="rect", mask=mask,
+                d.pad_pair(), shape="rect", mask=mask,
                 hyphenate=self.hyph_btn.isChecked(),
                 lang=d._hyph_lang_for(clean))
         except Exception:                                   # noqa: BLE001
@@ -6190,7 +6340,8 @@ class TextShapRWidget(QWidget):
         return px if (px and fitted) else None
 
     def candidates_for(self, clean, mask, box_w, box_h,
-                       sel_shape=None, sel_rows=None, max_px=None, limit=10):
+                       sel_shape=None, sel_rows=None, max_px=None, limit=10,
+                       sel_spans=None, auto=None, size_cap=None):
         """Ranked arrangements for `clean` in a box — no widgets touched.
 
         The card grid is one caller, the batch run the other: the batch needs
@@ -6203,23 +6354,49 @@ class TextShapRWidget(QWidget):
             return []
         caller_px = max_px          # a size asked for by name wins over auto
         measurer, mode, max_px = self._fit_params(sel_shape, max_px)
+        # A batch run brings its own range (size_cap) and the Style tab's
+        # size field does not apply to it: a page is lettered bubble by
+        # bubble, and what the tab happens to show is about the one line
+        # someone was typing. The floor is handed to the fitter, so a
+        # bubble that cannot hold readable text is skipped rather than
+        # filled with something too small to read.
+        cap_lo, cap_hi = 0, 0
+        if size_cap:
+            try:
+                cap_lo, cap_hi = int(size_cap[0] or 0), int(size_cap[1] or 0)
+            except Exception:                   # noqa: BLE001
+                cap_lo, cap_hi = 0, 0
+        if caller_px is None and cap_hi > 0:
+            max_px = cap_hi
+            last = getattr(d, "_last_insert_px", None)
+            if self.match_btn.isChecked() and last:
+                max_px = min(max_px, int(last))
         self._last_cap = max_px     # what the cards were actually fitted to
-        auto = None
-        if caller_px is None and self.autosize_btn.isChecked():
-            auto = self._auto_px(clean, mask, measurer, box_w, box_h,
-                                 sel_shape, sel_rows)
-            if auto:
-                max_px = auto
+        # `auto` is the caller's answer to "size it yourself?" and only the
+        # card grid leaves it open; a batch run brings its own setting and
+        # must not be overruled by the button on a tab it never shows. The
+        # size that comes out is a different thing - auto_px - and reusing
+        # the one name for both is how the argument used to get lost here.
+        want_auto = (self.autosize_btn.isChecked() if auto is None
+                     else bool(auto))
+        auto_px = None
+        if caller_px is None and want_auto:
+            auto_px = self._auto_px(clean, mask, measurer, box_w, box_h,
+                                    sel_shape, sel_rows, sel_spans)
+            if auto_px:
+                max_px = auto_px
+                if cap_hi > 0:
+                    max_px = min(max_px, cap_hi)
                 last = getattr(d, "_last_insert_px", None)
                 if self.match_btn.isChecked() and last:
                     max_px = min(max_px, int(last))   # a page stays even
                 self._last_cap = max_px
         if caller_px is None:
-            self._note_cap(auto, sel_shape, sel_rows)
+            self._note_cap(auto_px, sel_shape, sel_rows)
         try:
             return L.shape_candidates(
                 clean, measurer, box_w, box_h,
-                max_px, SHAPER_MIN_PX, d.pad_spin.value() / 100.0,
+                max_px, max(SHAPER_MIN_PX, cap_lo), d.pad_pair(),
                 mode=mode, hyphenate=self.hyph_btn.isChecked(),
                 lang=d._hyph_lang_for(clean), mask=mask, limit=limit,
                 dehyphenate=self.dehyph_btn.isChecked(),
@@ -6251,7 +6428,7 @@ class TextShapRWidget(QWidget):
 
         family = d.font_picker.currentFamily()
         clean, mask = parse_bold(d._prepared_text(d._current_text()))
-        box_w, box_h, has_doc, sel_shape, sel_rows = self._box()
+        box_w, box_h, has_doc, sel_shape, sel_rows, sel_spans = self._box()
         same_text = (self._text_key == clean)
         self._text_key = clean
         if not same_text:                  # a new line starts over
@@ -6270,7 +6447,7 @@ class TextShapRWidget(QWidget):
             # a hand-edited arrangement survives the re-fit as its own card
             if self._custom:
                 self._readd_custom(measurer, box_w, box_h,
-                                   d.pad_spin.value() / 100.0,
+                                   d.pad_pair(),
                                    self._last_cap)
 
         have = bool(self._cands)
@@ -7106,6 +7283,7 @@ class TyperDocker(DockWidget):
 
     def __init__(self):
         super().__init__()
+        self._keep_old_tab_defaults()   # before anything reads them
 
         self._pairs = []
         self._pair_pages = []        # page label per unit (parallel to _pairs)
@@ -7115,6 +7293,10 @@ class TyperDocker(DockWidget):
         self._color = QColor(0, 0, 0)
         self._outline_color = QColor(255, 255, 255)
         self._outline2_color = QColor(0, 0, 0)   # 2nd (outer) outline colour
+        # Rings three and up. One and two are the Style tab's own widgets,
+        # which stay the truth for themselves - a second copy of them here
+        # would be two answers to one question.
+        self._extra_rings = []
         self._shadow_color = QColor(0, 0, 0)
         # pattern-filled + soft (blurred) outline (raster insert path). Source is
         # a file OR a Krita pattern resource, resolved lazily to a QImage (cache).
@@ -7328,6 +7510,11 @@ class TyperDocker(DockWidget):
         self.whatsnew_chk.setChecked(self._load_whatsnew_on())
         self.whatsnew_chk.toggled.connect(self._on_whatsnew_toggle)
         _sgl.addWidget(self.whatsnew_chk)
+        # a batch run chooses the size from the balloon's own shape
+        self.batch_auto_chk = QCheckBox()
+        self.batch_auto_chk.setChecked(self._batch_auto_size())
+        self.batch_auto_chk.toggled.connect(self._on_batch_auto_toggle)
+        _sgl.addWidget(self.batch_auto_chk)
         # SFX: do overlapping letters cut into each other, or merge?
         self.sfx_merge_chk = QCheckBox()
         self.sfx_merge_chk.setChecked(self._load_sfx_merge())
@@ -7446,6 +7633,78 @@ class TyperDocker(DockWidget):
         self.credits_people.setWordWrap(True)
         _crl.addWidget(self.credits_people)
         lay_setup.addWidget(_cr_pb)
+
+        # --- the detector's settings, where they can be reached ---------
+        # They lived on the BubblR tab, which is off to begin with - so
+        # the settings of a feature were inside the thing they configure.
+        _ai_pb = self._new_panel("ai_setup", "setup")
+        self.setup_ai_toggle, _ail = _collapsible(
+            _ai_pb.body_layout(), "setupAiOpen", default_open=False)
+        self.ai_hint = QLabel()
+        self.ai_hint.setWordWrap(True)
+        self.ai_hint.setStyleSheet("color:#999;")
+        _ail.addWidget(self.ai_hint)
+
+        _airow = QHBoxLayout()
+        self.ai_dir_btn = QPushButton()
+        self.ai_dir_btn.clicked.connect(self.on_ai_pick_dir)
+        _airow.addWidget(self.ai_dir_btn)
+        self.ai_models_btn = QPushButton()
+        self.ai_models_btn.clicked.connect(self.on_bp_show_models)
+        _airow.addWidget(self.ai_models_btn)
+        _ail.addLayout(_airow)
+        self.ai_status_lbl = QLabel()
+        self.ai_status_lbl.setWordWrap(True)
+        _ail.addWidget(self.ai_status_lbl)
+
+        _brow = QHBoxLayout()
+        self.ai_backend_lbl = QLabel()
+        _brow.addWidget(self.ai_backend_lbl)
+        self.ai_backend_combo = NoScrollComboBox()
+        self.ai_backend_combo.addItem("", "heur")
+        self.ai_backend_combo.addItem("", "ai")
+        self.ai_backend_combo.currentIndexChanged.connect(
+            lambda *_a: self._write_ai_opt(
+                "bpBackend", self.ai_backend_combo.currentData() or "heur"))
+        _brow.addWidget(self.ai_backend_combo, 1)
+        _ail.addLayout(_brow)
+
+        _mrow = QHBoxLayout()
+        self.ai_model_lbl = QLabel()
+        _mrow.addWidget(self.ai_model_lbl)
+        self.ai_model_combo = NoScrollComboBox()
+        for _m in ("auto", "baseline", "finetuned", "kitsumed", "hybrid"):
+            self.ai_model_combo.addItem("", _m)
+        self.ai_model_combo.currentIndexChanged.connect(
+            lambda *_a: self._write_ai_opt(
+                "bpModel", self.ai_model_combo.currentData() or "auto"))
+        _mrow.addWidget(self.ai_model_combo, 1)
+        _ail.addLayout(_mrow)
+
+        _crow = FlowLayout()
+        self.ai_conf_lbl = QLabel()
+        _crow.addWidget(self.ai_conf_lbl)
+        self.ai_conf_spin = NoScrollSpinBox()
+        self.ai_conf_spin.setRange(5, 95)
+        self.ai_conf_spin.setSuffix(" %")
+        self.ai_conf_spin.valueChanged.connect(
+            lambda v: self._write_ai_opt("bpConf", v))
+        _crow.addWidget(self.ai_conf_spin)
+        self.ai_sfxconf_lbl = QLabel()
+        _crow.addWidget(self.ai_sfxconf_lbl)
+        self.ai_sfxconf_spin = NoScrollSpinBox()
+        self.ai_sfxconf_spin.setRange(5, 95)
+        self.ai_sfxconf_spin.setSuffix(" %")
+        self.ai_sfxconf_spin.valueChanged.connect(
+            lambda v: self._write_ai_opt("bpSfxConf", v))
+        _crow.addWidget(self.ai_sfxconf_spin)
+        _ail.addLayout(_crow)
+
+        self.ai_tile_chk = QCheckBox()
+        self.ai_tile_chk.toggled.connect(
+            lambda on: self._write_ai_opt("bpTile", "true" if on else "false"))
+        _ail.addWidget(self.ai_tile_chk)
+        lay_setup.addWidget(_ai_pb)
 
         _ttf_pb = self._new_panel("tt_fonts", "setup")
         self.setup_fonts_toggle, _ttfl = _collapsible(
@@ -7582,7 +7841,7 @@ class TyperDocker(DockWidget):
         self.enable_bubblr_chk = QCheckBox()
         self.enable_bubblr_chk.setChecked(
             (not BUBBLR_LOCKED)
-            and app.readSetting("typer_kr", "enableBubblr", "true") == "true")
+            and app.readSetting("typer_kr", "enableBubblr", "false") == "true")
         self.enable_bubblr_chk.toggled.connect(self._on_enable_bubblr)
         exp_lay.addWidget(self.enable_bubblr_chk)
         # locked off in public releases → hide the toggle so it can't be enabled
@@ -7591,7 +7850,7 @@ class TyperDocker(DockWidget):
         # hand and filling them in one run needs no detection at all
         self.enable_batch_chk = QCheckBox()
         self.enable_batch_chk.setChecked(
-            app.readSetting("typer_kr", "enableBatch", "true") == "true")
+            app.readSetting("typer_kr", "enableBatch", "false") == "true")
         self.enable_batch_chk.toggled.connect(self._on_enable_batch)
         exp_lay.addWidget(self.enable_batch_chk)
         self.enable_shapr_chk = QCheckBox()
@@ -7601,7 +7860,7 @@ class TyperDocker(DockWidget):
         exp_lay.addWidget(self.enable_shapr_chk)
         self.enable_sfx_chk = QCheckBox()
         self.enable_sfx_chk.setChecked(
-            app.readSetting("typer_kr", "enableSfx", "true") == "true")
+            app.readSetting("typer_kr", "enableSfx", "false") == "true")
         self.enable_sfx_chk.toggled.connect(self._on_enable_sfx)
         exp_lay.addWidget(self.enable_sfx_chk)
         self.enable_fonts_chk = QCheckBox()
@@ -7611,12 +7870,12 @@ class TyperDocker(DockWidget):
         exp_lay.addWidget(self.enable_fonts_chk)
         self.enable_swap_chk = QCheckBox()
         self.enable_swap_chk.setChecked(
-            app.readSetting("typer_kr", "enableSwap", "true") == "true")
+            app.readSetting("typer_kr", "enableSwap", "false") == "true")
         self.enable_swap_chk.toggled.connect(self._on_enable_swap)
         exp_lay.addWidget(self.enable_swap_chk)
         self.enable_giongo_chk = QCheckBox()
         self.enable_giongo_chk.setChecked(
-            app.readSetting("typer_kr", "enableGiongo", "true") == "true")
+            app.readSetting("typer_kr", "enableGiongo", "false") == "true")
         self.enable_giongo_chk.toggled.connect(self._on_enable_giongo)
         exp_lay.addWidget(self.enable_giongo_chk)
         # balloon tools are off by default: most pages come with their balloons
@@ -8133,8 +8392,32 @@ class TyperDocker(DockWidget):
         grid.addWidget(self.lbl_pad, 1, 0)
         self.pad_spin = NoScrollSpinBox()
         self.pad_spin.setRange(0, 45)
-        self.pad_spin.setValue(12)
-        grid.addWidget(self.pad_spin, 1, 1)
+        self.pad_spin.setValue(PAD_SIDE_DEFAULT)
+        # Top and bottom want far more than the sides. Measured on 222
+        # finished balloons: 4.0 % of the page width at the sides, 7.5 %
+        # above and below - and a beginners' guide asks for the same 1:2
+        # (30 px / 60 px in a round balloon). Inside the usable rectangle
+        # the gap is wider still, because that rectangle has already
+        # taken the sides. One number could not say any of it.
+        self.pad_v_spin = NoScrollSpinBox()
+        self.pad_v_spin.setRange(0, 60)
+        self.pad_v_spin.setValue(PAD_UPDOWN_DEFAULT)
+        # Both in the ONE cell. Given a column of their own they would
+        # widen the whole grid and leave every other row trailing empty
+        # space beside it - two numbers about one thing should not cost
+        # the rows around them their shape. The arrows carry what a
+        # second label would have said.
+        self.pad_spin.setPrefix("\u2194 ")
+        self.pad_v_spin.setPrefix("\u2195 ")
+        self.lbl_pad_v = QLabel()
+        self.lbl_pad_v.setVisible(False)    # the arrows say it instead
+        pad_cell = QWidget()
+        pad_row = QHBoxLayout(pad_cell)
+        pad_row.setContentsMargins(0, 0, 0, 0)
+        pad_row.setSpacing(4)
+        pad_row.addWidget(self.pad_spin, 1)
+        pad_row.addWidget(self.pad_v_spin, 1)
+        grid.addWidget(pad_cell, 1, 1)
 
         self.lbl_spacing = QLabel()
         grid.addWidget(self.lbl_spacing, 2, 0)
@@ -8409,7 +8692,8 @@ class TyperDocker(DockWidget):
         # — otherwise the cards keep showing the previous size/font/effects.
         # Outline and shadow (enable + size) are included so the cards repaint
         # with the effect as soon as it is switched on or resized.
-        for _w in (self.size_spin, self.pad_spin, self.spacing_spin,
+        for _w in (self.size_spin, self.pad_spin,
+                   self.pad_v_spin, self.spacing_spin,
                    self.outline_spin, self.outline2_spin,
                    self.shadow_x_spin, self.shadow_y_spin):
             _w.valueChanged.connect(self._on_style_changed)
@@ -8647,6 +8931,7 @@ class TyperDocker(DockWidget):
         self._whatsnew_timer.timeout.connect(self._startup_notices)
         self._whatsnew_timer.start(0)
         self._start_update_check()
+        self._start_mark_watch()
 
     # -- language --
 
@@ -9378,6 +9663,8 @@ class TyperDocker(DockWidget):
         self.color_btn.setText(t("color_btn"))
         self.lbl_pad.setText(t("padding"))
         self.pad_spin.setToolTip(t("padding_tip"))
+        self.lbl_pad_v.setText(t("padding_v"))
+        self.pad_v_spin.setToolTip(t("padding_v_tip"))
         self.lbl_spacing.setText(t("spacing"))
         self.outline_chk.setText(t("outline"))
         self.outline_chk.setToolTip(t("outline_tip"))
@@ -9426,12 +9713,35 @@ class TyperDocker(DockWidget):
         self.update_chk.setToolTip(t("update_chk_tip"))
         self.whatsnew_chk.setText(t("whatsnew_chk"))
         self.whatsnew_chk.setToolTip(t("whatsnew_chk_tip"))
+        self.batch_auto_chk.setText(t("batch_auto_chk"))
+        self.batch_auto_chk.setToolTip(t("batch_auto_tip"))
         self.sfx_merge_chk.setText(t("sfx_merge_chk"))
         self.sfx_merge_chk.setToolTip(t("sfx_merge_chk_tip"))
         self.by_char_chk.setText(t("presets_by_char"))
         self.main_chars_btn.setText(t("mainchar_btn"))
         self.main_chars_hint.setText(t("mainchar_hint"))
         self.by_char_chk.setToolTip(t("presets_by_char_tip"))
+        self.ai_hint.setText(t("ai_hint"))
+        self.ai_dir_btn.setText(t("ai_dir_btn"))
+        self.ai_models_btn.setText(t("bp_models"))
+        self.ai_backend_lbl.setText(t("bp_backend"))
+        self.ai_backend_combo.setItemText(0, t("bp_backend_heur"))
+        self.ai_backend_combo.setItemText(1, t("bp_backend_ai"))
+        self.ai_model_lbl.setText(t("bp_model"))
+        for _i, _k in enumerate(("bp_model_auto", "bp_model_baseline",
+                                 "bp_model_finetuned", "bp_model_kitsumed",
+                                 "bp_model_hybrid")):
+            self.ai_model_combo.setItemText(_i, t(_k))
+        self.ai_model_combo.setToolTip(t("bp_model_tip"))
+        self.ai_conf_lbl.setText(t("bp_conf"))
+        self.ai_conf_spin.setToolTip(t("bp_conf_tip"))
+        self.ai_sfxconf_lbl.setText(t("bp_sfxconf"))
+        self.ai_sfxconf_spin.setToolTip(t("bp_conf_tip"))
+        self.ai_tile_chk.setText(t("bp_tile"))
+        self.ai_tile_chk.setToolTip(t("bp_tile_tip"))
+        self.setup_ai_toggle.setText(t("panel_ai_setup"))
+        self._sync_ai_widgets()
+        self._refresh_ai_status()
         self._retranslate_panels()
         self.exp_toggle.setText("⚗ " + t("exp_section"))
         self.enable_bubblr_chk.setText(t("enable_bubblr"))
@@ -10557,6 +10867,7 @@ class TyperDocker(DockWidget):
                      "setup_general": "panel_setup_general",
                      "preset_trash": "panel_preset_trash",
                      "layout_sizes": "panel_layout_sizes",
+                     "ai_setup": "panel_ai_setup",
                      "shapr_panel": "panel_shapr",
                      "balloon": "panel_balloon",
                      "sfx_panel": "panel_sfx"}
@@ -11430,10 +11741,56 @@ class TyperDocker(DockWidget):
         except Exception:
             return {}
 
+    def pad_pair(self):
+        """(sideways, up-and-down) as fractions.
+
+        A style saved before there were two only has the one number;
+        `_apply_settings` puts it into both, so an old preset keeps
+        doing exactly what it did.
+        """
+        return (self.pad_spin.value() / 100.0,
+                self.pad_v_spin.value() / 100.0)
+
+    def _all_rings(self):
+        """Every ring the text has, innermost first.
+
+        The Style tab owns the first two (its colour buttons and spin
+        boxes); anything past that was added in the fill window and
+        lives here. Put together on demand rather than stored twice.
+        """
+        rings = OL.normalise(
+            OL.from_legacy(self._outline_color, self.outline_spin.value(),
+                           self._outline2_color, self.outline2_spin.value())
+            + list(getattr(self, "_extra_rings", [])))
+        # hex all the way out: a style is saved as JSON, and a QColor in
+        # it would be a file that cannot be written
+        return [(c if isinstance(c, str) else c.name(), px)
+                for c, px in rings]
+
+    def _set_all_rings(self, rings):
+        """Take a whole list back: the first two into the Style widgets,
+        the rest into the store."""
+        rings = OL.normalise(rings)
+        c1, p1, c2, p2 = OL.to_legacy(rings)
+        if c1 is not None:
+            self._outline_color = QColor(c1)
+            self.outline_spin.blockSignals(True)
+            self.outline_spin.setValue(max(1, int(round(p1))))
+            self.outline_spin.blockSignals(False)
+        self._outline2_color = QColor(c2) if c2 is not None \
+            else self._outline2_color
+        self.outline2_spin.blockSignals(True)
+        self.outline2_spin.setValue(max(0, int(round(p2))))
+        self.outline2_spin.blockSignals(False)
+        self._extra_rings = [(QColor(c).name() if not isinstance(c, str)
+                              else c, px) for c, px in rings[2:]]
+        self._update_outline_btn()
+
     def _collect_settings(self):
         return {
             "size": self.size_spin.value(),
             "pad": self.pad_spin.value(),
+            "pad_v": self.pad_v_spin.value(),
             "spacing": self.spacing_spin.value(),
             "auto": self.auto_chk.isChecked(),
             "round": self.round_chk.isChecked(),
@@ -11492,6 +11849,9 @@ class TyperDocker(DockWidget):
                 self.size_spin.setValue(int(d["size"]))
             if "pad" in d:
                 self.pad_spin.setValue(int(d["pad"]))
+                # a style from before the split says nothing about the
+                # second axis: it meant the same on both
+                self.pad_v_spin.setValue(int(d.get("pad_v", d["pad"])))
             if "spacing" in d:
                 self.spacing_spin.setValue(int(d["spacing"]))
             if "auto" in d:
@@ -12224,6 +12584,53 @@ class TyperDocker(DockWidget):
     _USED_BEFORE_KEYS = ("presets", "sessions", "settings", "lastManga",
                          "tabOrder", "panelTabs", "fontFavorites")
 
+    #: the tabs a brand-new installation starts without. They are good
+    #: features; they are not the first thing anybody needs, and ten tabs
+    #: on the first morning is the single loudest reason this is called
+    #: harder to use than the tool it is modelled on. Each is one tick in
+    #: Setup away.
+    _TABS_OFF_AT_FIRST = ("enableBubblr", "enableBatch", "enableSfx",
+                          "enableSwap", "enableGiongo")
+    #: ...and the marker that says this installation has already been
+    #: asked the question, so an old hand is never quietly stripped of a
+    #: tab they have been using for months.
+    _TAB_DEFAULTS_KEY = "tabDefaultsV3"
+
+    def _used_typer_before(self):
+        """Has this installation ever run TypeR? Anything stored says yes."""
+        app = Krita.instance()
+        for key in self._USED_BEFORE_KEYS:
+            try:
+                if (app.readSetting("typer_kr", key, "") or "").strip():
+                    return True
+            except Exception:                       # noqa: BLE001
+                pass
+        return False
+
+    def _keep_old_tab_defaults(self):
+        """Write the old defaults down for anybody who already had them.
+
+        Turning a default off is invisible to whoever set it by hand and
+        brutal to everybody else: tabs they have used for months would
+        simply be gone after an update, with nothing saying why. So the
+        first time this version runs, an installation that has used TypeR
+        before has the old answer written out explicitly - which is what
+        it would have said if anyone had asked it. A fresh one has
+        nothing written, and gets the new, quieter start.
+        """
+        try:
+            app = Krita.instance()
+            if (app.readSetting("typer_kr", self._TAB_DEFAULTS_KEY, "")
+                    or "").strip():
+                return
+            if self._used_typer_before():
+                for key in self._TABS_OFF_AT_FIRST:
+                    if not (app.readSetting("typer_kr", key, "") or "").strip():
+                        app.writeSetting("typer_kr", key, "true")
+            app.writeSetting("typer_kr", self._TAB_DEFAULTS_KEY, "done")
+        except Exception:                           # noqa: BLE001
+            pass        # a default is not worth breaking the docker over
+
     def _whatsnew_baseline(self):
         """Which version counts as "already announced" when none is recorded.
 
@@ -12289,10 +12696,7 @@ class TyperDocker(DockWidget):
                 return True                       # asked for on purpose
             if seen:
                 return False
-            for key in self._USED_BEFORE_KEYS:
-                if (app.readSetting("typer_kr", key, "") or "").strip():
-                    return False                  # an old hand
-            return True
+            return not self._used_typer_before()  # an old hand is not new
         except Exception:                           # noqa: BLE001
             return False
 
@@ -14327,6 +14731,7 @@ class TyperDocker(DockWidget):
                self._fill_pattern_krita_name, self._fill_pattern_img,
                getattr(self, "_fill_pattern_stretch", False),
                getattr(self, "_fill_pattern_grad_spec", None))
+        was_rings = (self.outline_chk.isChecked(), self._all_rings())
 
         def _live(mode, color, tile, spec):
             if mode == MODE_COLOR:
@@ -14340,8 +14745,21 @@ class TyperDocker(DockWidget):
             self._update_color_btn()
             self._on_style_changed()
 
+        def _live_rings(on, rings):
+            """An outline is not a fill, so it travels on its own wire -
+            but it is just as live: the preview, the cards and the layer
+            under "Live on canvas" follow it while the window is open."""
+            self.outline_chk.blockSignals(True)
+            self.outline_chk.setChecked(bool(on))
+            self.outline_chk.blockSignals(False)
+            self._set_all_rings(rings)
+            self._on_outline_toggle()
+            self._on_style_changed()
+
         dlg = FillChooserDialog(self.widget(), self._tr, self._color,
                                 self._pattern_sources())
+        dlg.set_outlines(*was_rings)
+        dlg.outlinesChanged.connect(_live_rings)
         dlg.fillChanged.connect(_live)
         # saving puts it on the shelf, so the shelf has to look again
         dlg.saveRequested.connect(
@@ -14353,6 +14771,11 @@ class TyperDocker(DockWidget):
             (self._color, self._fill_pattern_path,
              self._fill_pattern_krita_name, self._fill_pattern_img,
              self._fill_pattern_stretch, self._fill_pattern_grad_spec) = was
+            self.outline_chk.blockSignals(True)
+            self.outline_chk.setChecked(was_rings[0])
+            self.outline_chk.blockSignals(False)
+            self._set_all_rings(was_rings[1])
+            self._on_outline_toggle()
         self._refresh_fill_btns()
         self._on_style_changed()
         dlg.deleteLater()
@@ -14449,6 +14872,7 @@ class TyperDocker(DockWidget):
         self.size_label.setText(
             self._tr("size_max") if auto else self._tr("size_fixed"))
         self.pad_spin.setEnabled(auto)
+        self.pad_v_spin.setEnabled(auto)
         self.round_chk.setEnabled(auto)
         if hasattr(self, "hyph_chk"):
             self.hyph_chk.setEnabled(auto)
@@ -16223,6 +16647,563 @@ class TyperDocker(DockWidget):
         self._bp_batch_update_buttons()
         QTimer.singleShot(0, self._bp_batch_tick)
 
+    def _batch_auto_size(self):
+        """Does a batch run choose the size itself? Default yes."""
+        try:
+            return Krita.instance().readSetting(
+                "typer_kr", "batchAutoSize", "true") != "false"
+        except Exception:                           # noqa: BLE001
+            return True
+
+    def _batch_size_cap(self):
+        """(smallest, largest) font size a batch run may use, in px.
+
+        The batch window owns these, not the Style tab: that tab's size
+        field belongs to the line someone is typing, and a page run has no
+        such line. Unset on the first run, the pair starts from the size
+        the Style tab is showing, so nothing changes until it is changed.
+        """
+        try:
+            app = Krita.instance()
+            lo = int(app.readSetting("typer_kr", "batchMinPx", "") or 0)
+            hi = int(app.readSetting("typer_kr", "batchMaxPx", "") or 0)
+        except Exception:                           # noqa: BLE001
+            lo, hi = 0, 0
+        if hi <= 0:
+            try:
+                hi = int(self.size_spin.value())
+            except Exception:                       # noqa: BLE001
+                hi = 48
+        if lo <= 0:
+            lo = SHAPER_MIN_PX
+        if lo > hi:
+            lo = hi
+        return lo, hi
+
+    def _batch_set_size_cap(self, lo, hi):
+        """The window changed the range; remember it."""
+        try:
+            app = Krita.instance()
+            app.writeSetting("typer_kr", "batchMinPx", str(int(lo)))
+            app.writeSetting("typer_kr", "batchMaxPx", str(int(hi)))
+        except Exception:                           # noqa: BLE001
+            pass
+
+    def _on_batch_auto_toggle(self, checked):
+        try:
+            Krita.instance().writeSetting(
+                "typer_kr", "batchAutoSize", "true" if checked else "false")
+        except Exception:                           # noqa: BLE001
+            pass
+
+    # -- Ctrl+Alt+B: the page run, in front of the page ------------------
+
+    def open_batch_window(self):
+        """One window: this page's lines, what you marked, one button.
+
+        Modeless on purpose. The marking is Krita's own selection, drawn
+        on the canvas while this is open - a modal window would block the
+        very thing it is asking for.
+        """
+        win = getattr(self, "_batch_win", None)
+        if win is not None:
+            win.reload()
+            win.show()
+            win.raise_()
+            win.activateWindow()
+            return
+        try:
+            from .batch_ui import BatchWindow
+        except Exception:                           # noqa: BLE001
+            self._set_status(self._tr("st_no_doc"), error=True)
+            return
+        win = BatchWindow(self.widget(), self._tr, self._batch_sources())
+        win.setModal(False)
+        win.finished.connect(lambda _r: setattr(self, "_batch_win", None))
+        self._batch_win = win
+        win.show()
+
+    def _batch_sources(self):
+        """Where the batch window gets what it shows. Plain callables, so
+        the window itself never touches Krita (and can be tested)."""
+        return {
+            "page_name": self._batch_page_name,
+            "page_image": self._batch_page_image,
+            "page_size": self._batch_page_size,
+            "labels": self._page_labels,
+            "lines": self._batch_lines_for,
+            "marks": self._batch_marks,
+            "watched": self._batch_watched,
+            "forget_marks": self._batch_forget_marks,
+            "set_marks": self._batch_set_marks,
+            "set_watch": self._batch_set_watch,
+            "detect": self._batch_detect,
+            "fonts": self._batch_fonts,
+            "presets": self._batch_presets,
+            "lend_panels": self._batch_lend_panels,
+            "return_panels": self._batch_return_panels,
+            "watch_style": self._batch_watch_style,
+            "unwatch_style": self._batch_unwatch_style,
+            "apply_style": self._batch_apply_style,
+            "show_line": self._batch_show_line,
+            "current_style": self._batch_current_style,
+            "watch_report": self._batch_watch_report,
+            "offset": self._batch_offset,
+            "set_offset": self._batch_set_offset,
+            "insert": self._batch_insert,
+            "size_cap": self._batch_size_cap,
+            "set_size_cap": self._batch_set_size_cap,
+        }
+
+    def _batch_doc(self):
+        return Krita.instance().activeDocument()
+
+    def _batch_page_name(self):
+        doc = self._batch_doc()
+        return os.path.basename(doc.fileName() or "") if doc else ""
+
+    def _batch_page_image(self):
+        doc = self._batch_doc()
+        if doc is None:
+            return None
+        w, h = doc.width(), doc.height()
+        if w <= 0 or h <= 0:
+            return None
+        try:
+            return doc.thumbnail(600, max(1, int(h * 600 / float(w))))
+        except Exception:                           # noqa: BLE001
+            return None
+
+    def _batch_page_size(self):
+        doc = self._batch_doc()
+        return (doc.width(), doc.height()) if doc else (1, 1)
+
+    def _batch_lines_for(self, label):
+        """(unit, text, done) for every unit on that script page.
+
+        A script without page markers has one page, which is the right
+        answer for a one-page script and the only one available.
+        """
+        pp = getattr(self, "_pair_pages", [])
+        out = []
+        for u, pair in enumerate(self._pairs):
+            if len(pp) == len(self._pairs) and label and pp[u] != label:
+                continue
+            text = (pair[1] or "").strip() or (pair[0] or "")
+            out.append((u, text, u in self._done))
+        return out
+
+    def _batch_marks(self):
+        """The marked regions as the watcher has them.
+
+        Not read off the selection here: by the time anybody asks, the
+        selection is finished, and a finished selection cannot say which
+        of its parts were drawn separately. The watcher has been keeping
+        them apart since the stroke that made each one.
+        """
+        timer = getattr(self, "_mark_timer", None)
+        if timer is not None and timer.isActive():
+            self._mark_watch_tick()     # be current, not nearly current
+        seen = getattr(self, "_mark_seen", None)
+        if seen:
+            return [dict(b) for b in seen]
+        # the watching is off, or it has nothing: one look is better
+        # than an empty window
+        doc = self._batch_doc()
+        if doc is None:
+            return []
+        sel = doc.selection()
+        if sel is None or sel.width() <= 0 or sel.height() <= 0:
+            return []
+        return self._boxes_from_selection(sel) or []
+
+    def _batch_set_watch(self, on):
+        """Stop or start the watching, from the window's own switch."""
+        timer = getattr(self, "_mark_timer", None)
+        if timer is None:
+            return
+        if on:
+            timer.start(self.MARK_WATCH_MS)
+        else:
+            timer.stop()
+
+    # -- watching the selection, all the time ----------------------------
+    #: how often the selection is looked at. Seeing that a page-sized mask
+    #: has not changed costs about 0.2 ms; taking apart one that has costs
+    #: about 25 ms. Nobody draws faster than this, and nothing is paid
+    #: while nothing moves.
+    MARK_WATCH_MS = 400
+
+    def _start_mark_watch(self):
+        """Watch the selection from the moment the docker exists.
+
+        This used to live in the batch window, and that was wrong: by the
+        time the window is opened the selection is usually finished, and
+        a finished selection cannot say how it was made. Two balloons
+        that touch are one blob of pixels by then. The only moment the
+        difference exists is while it is being drawn - which is before
+        anybody thinks to open a window about it.
+        """
+        self._mark_raw = None           # the selection as last seen
+        self._mark_doc = None           # which document it belonged to
+        self._mark_seen = []            # the marks, in the order they came
+        self._mark_added = 0            # how many of them we watched appear
+        self._mark_looks = 0            # how often it woke up at all
+        self._mark_moves = 0            # how often it found something moved
+        self._mark_error = ""           # what it swallowed, if anything
+        self._mark_timer = QTimer(self)
+        self._mark_timer.timeout.connect(self._mark_watch_tick)
+        self._mark_timer.start(self.MARK_WATCH_MS)
+
+    def _mark_watch_tick(self):
+        self._mark_looks = getattr(self, "_mark_looks", 0) + 1
+        try:
+            self._mark_watch()
+        except Exception as exc:                    # noqa: BLE001
+            # A watcher must never be the thing that breaks - but a
+            # watcher that fails in silence is worse than none, because
+            # it looks exactly like "there was nothing to see". It says
+            # so in the window instead.
+            self._mark_error = "%s: %s" % (type(exc).__name__, exc)
+
+    def _mark_watch(self):
+        doc = self._batch_doc()
+        key = (doc.fileName() or id(doc)) if doc is not None else None
+        if key != self._mark_doc:       # another page: start again
+            self._mark_doc = key
+            self._mark_raw = None
+            self._mark_seen = []
+            self._mark_added = 0
+        if doc is None:
+            return
+        got = self._batch_selection_mask()
+        if got == self._mark_raw:       # a byte compare, and almost free
+            return
+        self._mark_raw = got
+        self._mark_moves = getattr(self, "_mark_moves", 0) + 1
+        if got is None:
+            # Deselecting does NOT throw the marks away. Drawing the next
+            # balloon as its own selection deselects the one before, and
+            # that is the ordinary way to work - the tool this is
+            # modelled on counts 2, 4, 5, 8 selections exactly like that.
+            # "Start over" is how you clear them on purpose.
+            return
+        data, x, y, w, h = got
+        self._mark_seen, added, _dropped = BB.track_regions(
+            data, w, h, origin=(x, y), known=self._mark_seen)
+        self._mark_added += added
+        win = getattr(self, "_batch_win", None)
+        if win is not None:
+            win.marks_changed()
+
+    def _batch_watched(self):
+        """How many of the marks were watched appearing, rather than read
+        off a selection that was already finished."""
+        return getattr(self, "_mark_added", 0)
+
+    def _batch_watch_report(self):
+        """What the watcher has actually been doing, in one line.
+
+        "Nothing seen" has two causes that look identical from outside:
+        the selection really was finished before anybody looked, or the
+        watcher is not running. The counters tell them apart - looks is
+        how often it woke up, moves how often it found the selection
+        changed - and an error that was swallowed is named.
+        """
+        return {"looks": getattr(self, "_mark_looks", 0),
+                "moves": getattr(self, "_mark_moves", 0),
+                "marks": len(getattr(self, "_mark_seen", []) or []),
+                "watching": bool(getattr(self, "_mark_timer", None)
+                                 is not None
+                                 and self._mark_timer.isActive()),
+                "error": getattr(self, "_mark_error", "")}
+
+    def _batch_forget_marks(self):
+        """Start the page over: forget the marks and read what is there."""
+        self._mark_raw = None
+        self._mark_seen = []
+        self._mark_added = 0
+        self._mark_watch_tick()     # the guarded one: this is called from
+        #                             the window, where a failure to look
+        #                             must not take the window with it
+
+    #: what the window's advanced column is made of. The real panels,
+    #: lent out - a rebuilt shaper or font picker would be a second copy
+    #: of the thing that holds the state, and the two would drift.
+    _BATCH_PANELS = ("shapr_panel", "font_picker", "presets")
+
+    def _batch_lend_panels(self):
+        """Take the panels out of their tabs and hand them over."""
+        out = []
+        self._batch_lent = []
+        for pid in self._BATCH_PANELS:
+            box = self._panels.get(pid)
+            if box is None or pid in self._detached:
+                continue
+            src = self._panel_tab.get(pid)
+            if src in self._tab_layouts:
+                self._tab_layouts[src].removeWidget(box)
+            self._panel_tab[pid] = None
+            self._batch_lent.append(pid)
+            out.append((pid, box))
+        return out
+
+    def _batch_return_panels(self):
+        """Put them back where they live, in their proper order."""
+        for pid in list(getattr(self, "_batch_lent", [])):
+            box = self._panels.get(pid)
+            if box is None:
+                continue
+            box.setParent(None)
+            self._move_panel_to_tab(pid, self._panel_home.get(pid, "type"))
+        self._batch_lent = []
+        try:
+            self._apply_panel_order()
+        except Exception:                           # noqa: BLE001
+            pass
+
+    def _batch_show_line(self, unit, box=None):
+        """Point the docker - and so the borrowed shaper - at this line.
+
+        The shaper fits `_current_text()` into whatever the SELECTION is,
+        which is how it works for everything else and the reason it is
+        worth borrowing rather than rebuilding. It just has to be told:
+        clicking a line in the window moved nothing it could see.
+
+        Selecting the balloon would look like somebody drawing to the
+        mark watcher, so what it would have seen is written off as
+        already seen. The box is a mark it already knows, so nothing is
+        lost by that.
+        """
+        try:
+            if not (0 <= int(unit) < len(self._pairs)):
+                return
+        except (TypeError, ValueError):
+            return
+        self._index = int(unit)
+        try:
+            self._show_current()
+        except Exception:                           # noqa: BLE001
+            pass
+        if box:
+            try:
+                self._select_box(box)
+                self._mark_raw = self._batch_selection_mask()
+            except Exception:                       # noqa: BLE001
+                pass
+        w = getattr(self, "shapr_widget", None)
+        if w is not None:
+            try:
+                w.refresh()
+            except Exception:                       # noqa: BLE001
+                pass
+
+    def _batch_current_style(self):
+        """The font and preset the controls are showing right now."""
+        try:
+            return {"font": self.font_picker.currentFamily() or "",
+                    "preset": self.preset_combo.currentData()}
+        except Exception:                           # noqa: BLE001
+            return {}
+
+    def _batch_watch_style(self, fn):
+        """Tell `fn` whenever the font or the preset is changed.
+
+        This is what makes the borrowed panels act on the line that is
+        selected: the window hears the change and books it against that
+        line instead of the page.
+        """
+        self._batch_style_fn = fn
+
+        def _fired(*_a):
+            cb = getattr(self, "_batch_style_fn", None)
+            if cb is not None:
+                cb(self._batch_current_style())
+        self._batch_style_relay = _fired
+        try:
+            self.font_picker.familyChanged.connect(_fired)
+            self.preset_combo.currentIndexChanged.connect(_fired)
+        except Exception:                           # noqa: BLE001
+            pass
+
+    def _batch_unwatch_style(self):
+        relay = getattr(self, "_batch_style_relay", None)
+        self._batch_style_fn = None
+        if relay is None:
+            return
+        for sig in ("font_picker", "preset_combo"):
+            w = getattr(self, sig, None)
+            if w is None:
+                continue
+            try:
+                (w.familyChanged if sig == "font_picker"
+                 else w.currentIndexChanged).disconnect(relay)
+            except Exception:                       # noqa: BLE001
+                pass
+        self._batch_style_relay = None
+
+    def _batch_apply_style(self, style):
+        """Show a line's own style in the panels (or the page's again)."""
+        style = style or {}
+        try:
+            data = style.get("preset")
+            at = self.preset_combo.findData(data)
+            self.preset_combo.blockSignals(True)
+            self.preset_combo.setCurrentIndex(at if at >= 0 else 0)
+            self.preset_combo.blockSignals(False)
+            fam = style.get("font")
+            if fam:
+                self.font_picker.blockSignals(True)
+                self.font_picker.setCurrentFamily(fam)
+                self.font_picker.blockSignals(False)
+        except Exception:                           # noqa: BLE001
+            pass
+
+    def _batch_fonts(self):
+        """Families to offer per line: the starred ones first.
+
+        A page that needs three fonts needs them quickly, and the
+        starred list is the one somebody has already curated. The rest
+        follows so nothing is out of reach.
+        """
+        fams = []
+        try:
+            fams = [f for f in (self._favorite_fonts() or []) if f]
+        except Exception:                           # noqa: BLE001
+            fams = []
+        try:
+            rest = [f for f in (self.font_picker.families() or [])
+                    if f and f not in set(fams)]
+        except Exception:                           # noqa: BLE001
+            rest = []
+        return fams + rest
+
+    def _batch_presets(self):
+        """(label, data) for every preset the Type tab is offering."""
+        out = []
+        combo = getattr(self, "preset_combo", None)
+        if combo is None:
+            return out
+        for i in range(combo.count()):
+            data = combo.itemData(i)
+            if data is None:            # "no preset" is the window's own
+                continue
+            out.append((combo.itemText(i), data))
+        return out
+
+    def _batch_detect(self):
+        """Find the balloons on the page; box dicts, or None on failure.
+
+        The same detection the BubblR tab runs, said once: AI when that
+        is what the settings ask for and it is reachable, the built-in
+        one otherwise. The caller does not get to care which.
+        """
+        doc = self._batch_doc()
+        if doc is None:
+            self._set_status(self._tr("st_no_doc"), error=True)
+            return None
+        gray, w, h = grab_gray(doc)
+        if gray is None:
+            self._set_status(
+                self._tr("st_bp_unsupported").format(model=w, depth=h),
+                error=True)
+            return None
+        if self._ai_backend() == "ai":
+            boxes = self._bp_detect_ai(gray, w, h)
+            if boxes is None:
+                return None
+        else:
+            boxes = BB.detect_bubbles(gray, w, h, require_text=True)
+            boxes = boxes + BB.detect_text_blocks(gray, w, h, boxes)
+        return BB.reading_order(
+            boxes, rtl=self.ai_opt("bpRtl", "true") == "true")
+
+    def _batch_set_marks(self, boxes):
+        """The window changed them (a mark was split): keep its answer."""
+        self._mark_seen = [dict(b) for b in (boxes or [])]
+
+    def _batch_selection_mask(self):
+        """The raw selection, for watching it grow: (bytes, x, y, w, h).
+
+        Handed over whole rather than already taken apart, because the
+        window compares it with the one before - and two balloons that
+        touch can only be told apart by what changed between the two.
+        """
+        doc = self._batch_doc()
+        if doc is None:
+            return None
+        sel = doc.selection()
+        if sel is None:
+            return None
+        w, h = int(sel.width()), int(sel.height())
+        if w <= 0 or h <= 0:
+            return None
+        try:
+            data = bytes(sel.pixelData(sel.x(), sel.y(), w, h) or b"")
+        except Exception:                           # noqa: BLE001
+            return None
+        if len(data) < w * h:
+            return None
+        return (data, sel.x(), sel.y(), w, h)
+
+    def _batch_offset(self):
+        """How far the file numbers sit from the script's page numbers.
+
+        Guessed once from the whole folder, because one file name cannot
+        say it: files counted from zero and a script whose first page is
+        1 differ by one, and a cover that is not in the script shifts it
+        again. Corrected by hand in the window, and then remembered.
+        """
+        app = Krita.instance()
+        saved = app.readSetting("typer_kr", "batchPageOffset", "")
+        if saved not in ("", None):
+            try:
+                return int(saved)
+            except ValueError:
+                pass
+        doc = self._batch_doc()
+        names = []
+        try:
+            folder = os.path.dirname(doc.fileName() or "") if doc else ""
+            if folder and os.path.isdir(folder):
+                names = os.listdir(folder)
+        except Exception:                           # noqa: BLE001
+            names = []
+        return LP.page_offset_guess(names, self._page_labels())
+
+    def _batch_set_offset(self, n):
+        try:
+            Krita.instance().writeSetting(
+                "typer_kr", "batchPageOffset", str(int(n)))
+        except Exception:                           # noqa: BLE001
+            pass
+
+    def _batch_insert(self, pairs, styles=None):
+        """Hand the window's plan to the batch run that already exists.
+
+        Nothing new writes to the page: the boxes and the pairing are
+        dropped into the same two fields the Batch tab fills in, and the
+        same run places them - with the same confirmation, the same
+        per-bubble tick and the same single undo.
+        """
+        if not pairs:
+            return
+        self._bp_boxes = [dict(b) for b, _u in pairs]
+        self._bp_assign = [u for _b, u in pairs]
+        # Advanced mode's per-line fonts and presets. The run already has
+        # a channel for exactly this - `_bp_style`, one entry per box,
+        # applied for the length of one bubble and put back afterwards.
+        # Simple mode sends nothing and every bubble keeps the page style.
+        self._bp_style = [dict(st or {}) for st in (styles or [])]
+        while len(self._bp_style) < len(self._bp_boxes):
+            self._bp_style.append({})
+        self._bp_click_seq = []
+        self._bp_refresh()
+        # the marks have been spent, the way the counter in the tool this
+        # is modelled on goes away when you paste
+        self._batch_forget_marks()
+        self.on_bp_batch_start()
+
     def on_bp_batch_stop(self):
         """Stop after the bubble currently being placed. What is already on
         the page stays there — 'Undo batch' is the way to take it back."""
@@ -16259,10 +17240,21 @@ class TyperDocker(DockWidget):
 
         shapr = self.shapr_widget
         clean, mask = parse_bold(self._prepared_text(self._unit_text(unit)))
-        box_w, box_h, _has_doc, sel_shape, sel_rows = shapr._box()
+        (box_w, box_h, _has_doc, sel_shape,
+         sel_rows, sel_spans) = shapr._box()
+        # Auto size, unless it is switched off. The reason the card grid
+        # has it off - a rectangle dragged loosely round a balloon says
+        # nothing about the balloon - does not apply here: a mark carries
+        # the balloon's own silhouette, which is the case the size was
+        # measured for (median 1.00 against the letterer's own, against
+        # 0.62 for a bounding box). An unshaped mark still falls back to
+        # Max size on its own, in _shaped.
         cands = shapr.candidates_for(clean, mask, box_w, box_h,
                                      sel_shape, sel_rows,
-                                     limit=10 if run["review"] else 1)
+                                     limit=10 if run["review"] else 1,
+                                     sel_spans=sel_spans,
+                                     auto=self._batch_auto_size(),
+                                     size_cap=self._batch_size_cap())
         if not cands:
             # nothing fits (empty line, or the bubble is smaller than the
             # minimum size): leave it for the typesetter rather than guess
@@ -16404,10 +17396,30 @@ class TyperDocker(DockWidget):
         try:
             sel = Selection()
             sel.select(x, y, w, h, 255)
-            # a round bubble gets a matching ELLIPTICAL selection (a rectangle
-            # would grab the corners outside the balloon). SFX / rect stay box.
-            if (b.get("shape") == "round" and b.get("kind") != "sfx"
-                    and 0 < w * h <= 4000000):
+            # The balloon's own silhouette, when it was kept: a magic wand
+            # gives the real shape, and an ellipse drawn round the box was
+            # only ever a stand-in for it. Everything downstream reads the
+            # selection, so putting the pixels back gives the fitter the
+            # true shape without any of it knowing about this at all.
+            own = b.get("mask")
+            poly = b.get("poly")
+            small = 0 < w * h <= 4000000
+            if own and len(own) >= w * h and small:
+                sel.setPixelData(own[:w * h], x, y, w, h)
+            elif poly and b.get("kind") != "sfx" and small:
+                # BubblR traced this balloon's own outline from the pixels.
+                # It was only ever drawn in the preview; putting it into the
+                # selection is what lets the fitter measure the balloon
+                # instead of an oval that merely looks like it.
+                shaped = BB.mask_from_poly(poly, x, y, w, h)
+                if shaped and sum(shaped) > 0:
+                    sel.setPixelData(shaped, x, y, w, h)
+                elif b.get("shape") == "round":
+                    sel.setPixelData(BB.ellipse_mask(w, h), x, y, w, h)
+            elif (b.get("shape") == "round" and b.get("kind") != "sfx"
+                    and small):
+                # no outline was traced (a plain marquee, or a mark that was
+                # split by hand): the oval is still better than the corners
                 sel.setPixelData(BB.ellipse_mask(w, h), x, y, w, h)
             doc.setSelection(sel)
             return True
@@ -16539,11 +17551,37 @@ class TyperDocker(DockWidget):
 
     @staticmethod
     def _bp_refine_shapes(boxes, gray, w, h):
-        """Round vs. rect for AI bubble boxes: a caption box fills its bbox
-        almost completely with white, an ellipse only ~78 %."""
+        """Round vs. rect for AI bubble boxes, decided by the outline.
+
+        The outline is traced first and it answers both questions at once: a
+        caption box is white right into its corners, so contour_in_box() finds
+        nothing to trace and says rect; a balloon leaves the corners dark and
+        comes back as a polygon. The polygon is then thrown away: it is what
+        ANSWERS the question, not what gets drawn. A balloon becomes an
+        ellipse in its (grown) box, because that is what a speech bubble
+        looks like and a simplified outline has corners.
+
+        How white the box is cannot decide this on a CLEANED page - the
+        balloons are empty there, and on Ch. 96 page 13 the fill test called
+        13 of 14 balloons a caption box. The fraction is still measured,
+        because the panel shows it, but it no longer chooses the shape.
+        """
+        # Every bubble box, so no balloon grows into its neighbour below.
+        others = [(b["x"], b["y"], b["w"], b["h"]) for b in boxes
+                  if b.get("kind") == "bubble"]
         for b in boxes:
             if b.get("kind") != "bubble":
                 continue
+            # The detector learned boxes around the WRITING; on a cleaned
+            # page the balloon is bigger than that. Push the box out to the
+            # balloon's own outline before anything is measured in it.
+            try:
+                nx, ny, nw, nh = BB.grow_to_blob(
+                    gray, w, h, (b["x"], b["y"], b["w"], b["h"]),
+                    others=others)
+                b["x"], b["y"], b["w"], b["h"] = nx, ny, nw, nh
+            except Exception:                   # never let it crash a detect
+                pass
             step = max(1, int(((b["w"] * b["h"]) / 20000.0) ** 0.5))
             white = total = 0
             for y in range(b["y"], min(h, b["y"] + b["h"]), step):
@@ -16552,20 +17590,23 @@ class TyperDocker(DockWidget):
                     total += 1
                     if gray[base + x] >= BB.BRIGHT_THRESH:
                         white += 1
-            frac = white / float(total or 1)
-            b["shape"] = "rect" if frac >= 0.9 else "round"
-            b["fill"] = frac
-            # trace the real outline from the pixels for round/irregular
-            # balloons; caption boxes (near-full fill) stay a plain rectangle.
+            b["fill"] = white / float(total or 1)
             b.pop("poly", None)
-            if frac < 0.9:
-                try:
-                    poly = BB.contour_in_box(
-                        gray, w, h, (b["x"], b["y"], b["w"], b["h"]))
-                except Exception:               # never let shape refine crash
-                    poly = None
-                if poly and len(poly) >= 3:
-                    b["poly"] = poly
+            try:
+                poly = BB.contour_in_box(
+                    gray, w, h, (b["x"], b["y"], b["w"], b["h"]))
+            except Exception:                   # never let shape refine crash
+                poly = None
+            if poly and len(poly) >= 3:
+                # Round, and that is all the trace is for. The polygon
+                # itself is NOT kept: simplified to a few dozen points it
+                # has visible corners, and a speech bubble has to read as
+                # an oval. The ellipse now sits in the GROWN box, so it is
+                # the balloon's own oval rather than one drawn around the
+                # text - which is where the corners came from.
+                b["shape"] = "round"
+            else:
+                b["shape"] = "rect"
 
     def _bp_detect_ai(self, gray, w, h):
         """Run the external detector; boxes or None (status already set)."""
@@ -16582,12 +17623,10 @@ class TyperDocker(DockWidget):
                         msg="could not write page"), error=True)
                 return None
             try:
-                tile = "auto" if self.bp_tile_chk.isChecked() else "off"
-                boxes = AB.detect(
-                    ai_dir, tmp, tile=tile,
-                    model=self.bp_model_combo.currentData() or "auto",
-                    conf=self.bp_conf_spin.value() / 100.0,
-                    sfx_conf=self.bp_sfxconf_spin.value() / 100.0)
+                # from the settings, not from a tab's widgets: the
+                # Batch window has no such widgets and must be able to
+                # ask for the same thing
+                boxes = AB.detect(ai_dir, tmp, **self._ai_detect_opts())
             except AB.AIUnavailableError:
                 self._set_status(self._tr("st_bp_ai_missing"), error=True)
                 return None
@@ -16619,7 +17658,7 @@ class TyperDocker(DockWidget):
                 error=True)
             return
         w, h = a, b
-        if (self.bp_backend_combo.currentData() or "heur") == "ai":
+        if self._ai_backend() == "ai":
             boxes = self._bp_detect_ai(gray, w, h)
             if boxes is None:
                 return
@@ -16675,7 +17714,11 @@ class TyperDocker(DockWidget):
             return
         try:
             with open(path, "w", encoding="utf-8") as fh:
-                json.dump({"boxes": self._bp_boxes}, fh)
+                # the kept silhouette is raw bytes and has no place in a
+                # JSON sidecar; the box is what this file is for
+                json.dump({"boxes": [{k: v for k, v in b.items()
+                                      if k != "mask"}
+                                     for b in self._bp_boxes]}, fh)
             self._set_status(self._tr("st_bp_saved").format(
                 name=os.path.basename(path)))
         except Exception as exc:                    # noqa: BLE001
@@ -16828,6 +17871,109 @@ class TyperDocker(DockWidget):
                  "fill": fill}]
 
     # -- overlay interaction ---------------------------------------------------
+
+    # -- what the detector is told, from one place -----------------------
+    # These used to be read off the BubblR tab's widgets, which made the
+    # settings of a feature live inside a tab that is off by default -
+    # and the Batch window, which never had those widgets, could not say
+    # what it wanted. They are read from where they were always stored.
+
+    def ai_opt(self, key, default=""):
+        try:
+            return (Krita.instance().readSetting("typer_kr", key, default)
+                    or default)
+        except Exception:                           # noqa: BLE001
+            return default
+
+    def _ai_backend(self):
+        saved = self.ai_opt("bpBackend", "")
+        if saved in ("ai", "heur"):
+            return saved
+        # never asked: the detector if it is actually there, else the
+        # one that needs nothing installed
+        return "ai" if AB.find_ai_dir(self.ai_opt("aidir", "")) else "heur"
+
+    def _ai_detect_opts(self):
+        return {"model": self.ai_opt("bpModel", "auto"),
+                "conf": self._read_int_setting("bpConf", 40) / 100.0,
+                "sfx_conf": self._read_int_setting("bpSfxConf", 20) / 100.0,
+                "tile": ("auto" if self.ai_opt("bpTile", "true") == "true"
+                         else "off")}
+
+    def _sync_ai_widgets(self):
+        """Put the stored values into every control that shows them.
+
+        The same settings are on the BubblR tab and in Setup, which is
+        two places that can disagree. They cannot here: whoever changed
+        one writes it down, and this puts the written answer into both
+        without the writing setting anything off again.
+        """
+        want_backend = self._ai_backend()
+        want = self._ai_detect_opts()
+        for name, data in (("bp_backend_combo", want_backend),
+                           ("ai_backend_combo", want_backend),
+                           ("bp_model_combo", want["model"]),
+                           ("ai_model_combo", want["model"])):
+            w = getattr(self, name, None)
+            if w is None:
+                continue
+            i = w.findData(data)
+            if i >= 0 and w.currentIndex() != i:
+                w.blockSignals(True)
+                w.setCurrentIndex(i)
+                w.blockSignals(False)
+        for name, val in (("bp_conf_spin", int(round(want["conf"] * 100))),
+                          ("ai_conf_spin", int(round(want["conf"] * 100))),
+                          ("bp_sfxconf_spin",
+                           int(round(want["sfx_conf"] * 100))),
+                          ("ai_sfxconf_spin",
+                           int(round(want["sfx_conf"] * 100)))):
+            w = getattr(self, name, None)
+            if w is None or w.value() == val:
+                continue
+            w.blockSignals(True)
+            w.setValue(val)
+            w.blockSignals(False)
+        on = want["tile"] == "auto"
+        for name in ("bp_tile_chk", "ai_tile_chk"):
+            w = getattr(self, name, None)
+            if w is None or w.isChecked() == on:
+                continue
+            w.blockSignals(True)
+            w.setChecked(on)
+            w.blockSignals(False)
+
+    def _write_ai_opt(self, key, value):
+        try:
+            Krita.instance().writeSetting("typer_kr", key, str(value))
+        except Exception:                           # noqa: BLE001
+            pass
+        self._sync_ai_widgets()
+        self._refresh_ai_status()
+
+    def on_ai_pick_dir(self):
+        """Point TypeR at the detector's folder (the one with `detect.py`)."""
+        start = AB.find_ai_dir(self.ai_opt("aidir", "")) or ""
+        picked = QFileDialog.getExistingDirectory(
+            self.widget(), self._tr("ai_dir_btn"), start)
+        if not picked:
+            return
+        self._write_ai_opt("aidir", picked)
+
+    def _refresh_ai_status(self):
+        """Say, in Setup, whether the detector is actually reachable."""
+        lbl = getattr(self, "ai_status_lbl", None)
+        if lbl is None:
+            return
+        d = AB.find_ai_dir(self.ai_opt("aidir", ""))
+        if not d:
+            lbl.setText(self._tr("ai_dir_missing"))
+            lbl.setStyleSheet("color:#c06000;")
+            return
+        # the folder being there is not the same as it being able to run
+        trouble = AB.venv_problem(d)
+        lbl.setText(d if not trouble else "%s\n⚠ %s" % (d, trouble))
+        lbl.setStyleSheet("color:#999;" if not trouble else "color:#c06000;")
 
     def _read_int_setting(self, key, default):
         try:

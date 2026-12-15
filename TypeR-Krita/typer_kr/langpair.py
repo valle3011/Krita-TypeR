@@ -91,6 +91,102 @@ def _page_number(label):
     return int(m.group(0)) if m else None
 
 
+#: file extensions a page image can wear, stripped before the number is read.
+#: They stack: Krita saves `page_009.png.kra` next to the `page_009.png` it
+#: came from, and both are page 9.
+_PAGE_EXT = (".kra", ".png", ".jpg", ".jpeg", ".webp", ".tif", ".tiff",
+             ".bmp", ".psd", ".xcf")
+
+#: `page 9`, `p09`, `pg_9` - the number that is explicitly called a page.
+_NAME_PAGE_RE = re.compile(r"(?:^|[^a-z0-9])(?:page|pg|p)[\s._-]*(\d+)",
+                           re.IGNORECASE)
+#: ...otherwise the last run of digits in the name, which is what a bare
+#: `0012.png` or `ch90_05.jpg` means.
+_NAME_LAST_RE = re.compile(r"(\d+)(?!.*\d)", re.DOTALL)
+
+
+def page_number_from_name(name):
+    """The page number an image file's name claims, or None.
+
+    `page_009.png.kra` -> 9, `p12.jpg` -> 12, `ch90_05.png` -> 5,
+    `cover.png` -> None. A number introduced by page/pg/p wins over any
+    other, because `ch90_p05` is page 5 of chapter 90 and not page 90.
+
+    Nothing here says which *script* page that is - a chapter whose files
+    start at `page_000` is off by one against a script that starts at
+    "Page 1". See :func:`page_label_for_name`, which is told the offset.
+    """
+    # both separators by hand: this has to give the same answer on a
+    # machine that is not the one the path came from
+    base = os.path.basename((name or "").replace("\\", "/")).strip()
+    low = base.lower()
+    changed = True
+    while changed:                      # `.png.kra` is two of them
+        changed = False
+        for ext in _PAGE_EXT:
+            if low.endswith(ext):
+                base, low = base[:-len(ext)], low[:-len(ext)]
+                changed = True
+    base = base.rstrip("~ ")            # Krita's backup copies
+    if not base:
+        return None
+    m = _NAME_PAGE_RE.search(base)
+    if m:
+        return int(m.group(1))
+    m = _NAME_LAST_RE.search(base)
+    return int(m.group(1)) if m else None
+
+
+def page_label_for_name(name, labels, offset=0):
+    """The script page label that an image file belongs to, or ''.
+
+    `labels` are the script's own page labels in order (what
+    :func:`pair_lines_paged` returns as the first half of each `pages`
+    entry). The file's number plus `offset` is looked for among them, by
+    number rather than by text, so a script that writes "4-5" for a
+    double spread is still found by either half... no: by its first
+    number, which is the one the label leads with.
+
+    The offset exists because nothing in either place says where the
+    counting starts. Files named from zero and a script that calls the
+    first page 1 differ by one, and there is no way to tell that from a
+    single file name - so the caller remembers what the user corrected it
+    to rather than guessing again every time.
+    """
+    num = page_number_from_name(name)
+    if num is None:
+        return ""
+    want = num + int(offset or 0)
+    for lab in labels or ():
+        if _page_number(lab) == want:
+            return lab
+    return ""
+
+
+def page_offset_guess(names, labels):
+    """The offset that lines the most file names up with the script.
+
+    Tried over a small range rather than reasoned about: a chapter whose
+    files start at 000 and a script that starts at "Page 1" differ by
+    one, the other way round happens too, and a cover that is not in the
+    script shifts everything again. Whichever offset explains the most
+    files wins; ties go to the smallest shift, and 0 wins a tie against
+    everything because "the numbers already agree" is the likelier story.
+    """
+    nums = [n for n in (page_number_from_name(x) for x in names or ())
+            if n is not None]
+    want = set(n for n in (_page_number(l) for l in labels or ())
+               if n is not None)
+    if not nums or not want:
+        return 0
+    best, best_hits = 0, -1
+    for off in sorted(range(-3, 4), key=lambda o: (abs(o), o)):
+        hits = sum(1 for n in nums if n + off in want)
+        if hits > best_hits:
+            best, best_hits = off, hits
+    return best
+
+
 def _longest_increasing(nums):
     """Indices of a longest strictly-increasing subsequence of `nums`, chosen
     greedily so that an out-of-order spike (e.g. 5 between 3 and 4) is the value

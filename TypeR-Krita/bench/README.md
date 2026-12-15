@@ -163,3 +163,220 @@ balloon whose outline has a gap floods out onto the page (about a fifth
 of them, dropped), and the measurement is on a quarter-scale grid. The
 ranking of the three boxes is far too wide a gap to be an artefact of
 that; the 1.00 is not worth more than two decimal places.
+
+## The third question: does the real shape fix the size?
+
+`bubble_extract.py` now also writes the balloon's **silhouette** - the
+flooded shape sampled into width fractions the way `_sel_shape` samples
+a selection - so the measurement can be run on what the plugin actually
+has rather than on an ideal. `shape_bench.py` is that measurement.
+
+246 finished bubbles, chapters 87/89/90/96, dialogue fonts only. The
+number is the letterer's own size divided by TypeR's, so 1.00 means the
+same size and below 1.00 means TypeR's is too big.
+
+| what the text is fitted to | median | within ±15 % |
+|---|---|---|
+| the bounding box (a loose marquee) | 0.62 | 13 % |
+| **the true largest rectangle inside the balloon** | **1.00** | 48 % |
+| `inner_rect` from the sampled silhouette | 0.89 | 39 % |
+| ...and the lines wrapped to the silhouette too | 0.76 | 31 % |
+
+Three things come out of it.
+
+**The silhouette is most of the win.** 0.62 → 0.89 is what a magic wand
+buys over a rectangle dragged round the balloon, and it needs no setting.
+
+**The last 11 % is not a sampling problem.** `inner_rect` claims 7 % more
+width and 9 % more height than the true largest rectangle, and sampling
+the shape four times as finely barely moves it (80 rows: 1.06/1.06,
+size 0.91). The band search is simply generous. Padding is the lever
+that is already there: at **20-22 %** instead of the current 12 % the
+median lands on 1.00.
+
+**Wrapping to the silhouette makes the size worse, not better** (0.76).
+A letterer does not fill a balloon to its rim; letting the lines use the
+full width at mid-height fits more text per line and so a bigger font.
+The shape is right for *how the text is wrapped* and wrong for *how big
+it is*: the two want different boxes.
+
+The spread does not move. 39-40 % within ±15 % at every padding value
+tried - the same wall the first measurement hit. What is left is the
+letterer's own judgement, not a model that can be sharpened.
+
+### The margin a letterer leaves
+
+A beginners' guide gives 30 px left/right and 60 px top/bottom in a
+round balloon (10/30 in a rectangular one). Measured on these pages,
+inside the balloon's bounding box, on a 1920 px page:
+
+| | left/right | top/bottom |
+|---|---|---|
+| round (n=222) | 77 px = 4.0 % of page width | 145 px = 7.5 % |
+| rect (n=24) | 24 px = 1.2 % | 112 px = 5.9 % |
+
+The guide's ratio is 1:2 and the measured one is 1:1.9 - the same rule,
+on a page of a different size. **TypeR cannot express it**: `fit_text`
+takes one `pad_frac` and applies it to both axes
+(`usable_w = box_w * (1 - pad)`, same for the height). An anisotropic
+padding - sides half of top and bottom - is what both the convention and
+these pages are asking for.
+
+### What was changed, and what it did to the numbers
+
+The 11 % gap was not the letterer's judgement after all - it was the
+estimate. Two causes, found by trying each on its own:
+
+**A band was worth its centre row.** Where a balloon narrows fast, the
+middle of a band is wider than its narrowest row. Taking the band's
+minimum fixes the height (1.09 → 1.02) and nothing else.
+
+**A width does not say where it is.** The profile was widths, and a
+rectangle needs the same x in *every* row it spans: two rows equally
+wide but offset share less than either. Reading per-band **x-spans** and
+intersecting them over the run is the whole fix.
+
+| room claimed vs the true rectangle | width | height | size |
+|---|---|---|---|
+| centre row, widths (was) | 1.07 | 1.09 | 0.89 |
+| band minimum, widths | 1.07 | 1.02 | 0.92 |
+| **band minimum, x-spans (now)** | **1.00** | **0.98** | **1.02** |
+
+`inner_rect` takes `spans=` and `_sel_shape` reports them. 45 % of
+bubbles within ±15 %, against 39 % before - and the padding did not have
+to be touched for it.
+
+### Padding, swept on both axes
+
+With the room measured honestly, the two axes were swept against each
+other. 12 % both ways (the old single number) gives median 1.03 and
+45 %. The measured pair:
+
+| sides | top/bottom | median | within ±15 % |
+|---|---|---|---|
+| 4 % | 16 % | 0.97 | 50 % |
+| **4 %** | **24 %** | **1.00** | **49 %** |
+| 4 % | 32 % | 1.03 | 51 % |
+| 12 % | 12 % | 1.03 | 45 % |
+
+`PAD_SIDE_DEFAULT = 4`, `PAD_UPDOWN_DEFAULT = 24`: the median lands
+exactly on the letterer's own and the hit rate beats what the *true*
+rectangle managed with one isotropic number (48 %). A style saved before
+the split only has one number, and `_apply_settings` puts it into both,
+so an old preset keeps doing what it did.
+
+### Two things the first measurement missed
+
+**The profile and the spans are not the same number.** Making
+`_sel_shape` report the band intersection as its profile broke the
+wrapping: the intersection is narrower than any row in the band, by a
+lot where a balloon curves. On a real balloon the middle went 1.00 →
+0.92 and the ends 0.36/0.32 → 0.16/0.11, so the text was squeezed into
+a narrow column. *How wide is the balloon on this line* decides the
+wrap and is the row's own width; *what width does a rectangle get
+across these rows* decides the size and is the intersection. Only
+`inner_rect` wants the second.
+
+**The mode matters more than anything measured so far.** The bench used
+`fit_text`; the batch uses `shape_candidates`, and that takes a mode:
+
+| mode | median | within ±15 % |
+|---|---|---|
+| `round` | 1.03 | 45 % |
+| `rect` | 2.00 | 10 % |
+| `outline` | 2.00 | 10 % |
+
+Single balloons: 256×412, letterer 36 px — round gives 31, rect gives
+**9**. 408×796, letterer 55 — round 30, rect **13**. A round selection
+fitted as a rectangle comes out about a third of the size. `_fit_params`
+only chose the round fit when the *Auto shape* button happened to be
+on, so a run's sizes depended on a button. It now takes
+`force_shape=True` from a batch, where the mark always carries a shape.
+
+### What the letterer's own line breaking looks like
+
+Worth recording, because it looked like a defect and is not: in 243
+multi-line blocks, **38 % hyphenate** at least one line, the median line
+is **6 characters** long and the median balloon holds **4 lines**.
+"SAKAMO- / TO-KUN AND / THE REST / SEEM TO BE / IN A DIF- / FERENT /
+CLASS" is this project's house style, not something to be fitted away.
+
+### A correction, and what the answer key really says
+
+Two tables above were wrong and are kept only as a warning. The bench's
+own measurer answered **0.0** for a run list - the shape of a line that
+`shape_candidates` hands it - so every candidate's block width came out
+zero, `score_arrangement` returned `-inf` for all of them, and the
+"ranking" was whatever order the generator produced. Three sweeps
+(`max_chars`, the line-count cap and spread, the hyphen charge) each
+changed **nothing**, to two decimals, which is what finally gave it
+away: a measurement that does not move when you move its input is not
+measuring.
+
+A measurer has to take a Word, a plain run list **or** a string. With
+that fixed:
+
+| mode | their shape is the top card | ...somewhere in the ten |
+|---|---|---|
+| balanced, no hyphens | **38 %** | **89 %** |
+| balanced, hyphens | 36 % | 74 % |
+| tall / wide | 37 / 38 % | 87-89 % |
+| round | 31-34 % | 65 % |
+
+And the size: **1.02-1.03 in every mode**, 45 % within ±15 %. The mode
+does not change the size at all.
+
+So the earlier conclusion - "a round selection fitted as a rectangle
+comes out a third of the size, so a batch must force the round fit" -
+was an artefact end to end. The forcing was withdrawn: round is in fact
+the **worst** mode for the arrangement.
+
+What stands: the recommended card is the letterer's own about a third
+of the time, their shape is in the ten about 80 %, and when it is in the
+ten but not first the card that won has **0.9 lines fewer** than theirs.
+That last number is the one worth chasing.
+
+### Taking the 0.9 lines out
+
+With a measurer that works, the knobs respond, and two of them carry
+the bias. A third, `_LINE_TARGET_WEIGHT`, does nothing at all and never
+could: the code computes `target_pen = charge / _LINE_TARGET_WEIGHT`
+and then subtracts `_LINE_TARGET_WEIGHT * target_pen`. They cancel.
+
+| | was | is | why |
+|---|---|---|---|
+| `_LINE_PEN_MAX` | 0.55 | **0.9** | the ceiling on the line-count charge; 0.55 let every other term outvote the one term that was demonstrably right |
+| `_SENSE_LEAN` | 0.5 | **0.75** | the peak the earlier measurement found and declined to take, for fear of circularity its box could not rule out |
+
+What it did, on two benchmarks that disagree about almost everything
+else:
+
+| | before | after |
+|---|---|---|
+| 246 balloons, `balanced`: line bias | **−0.9** | **+0.1** |
+| 246 balloons, `round`: line bias | −0.9 | −0.5 |
+| 246 balloons, top card is theirs (`round`) | 31 % | **44 %** |
+| 1182 blocks, top card is theirs | 45.7 % | **48.4 %** |
+| 1182 blocks, in the top three | 86.0 % | **89.5 %** |
+
+`_SENSE_LEAN = 0.75` was the value the 1238-block measurement found as
+its peak and did not take, because its box was built from the
+letterer's own block and could therefore flatter counts near theirs.
+The balloon benchmark has no such box - it floods the real balloon -
+and it agrees. Two measurements with different circularities pointing
+at the same number is as close to settled as this gets.
+
+### One guard was guarding the wrong thing
+
+Raising the lean broke a test: *the top shape avoids a single-word
+widow last line*. A widow is a flaw in prose typography. It is not one
+here: of 1445 finished multi-line blocks in this project, **1151 (80 %)
+end on a single word** - "LET'S / KEEP IT / UP THIS / YEAR / TOO". The
+guard forbade what the letterer does four times out of five, so it was
+replaced by one that checks what is actually wrong: a last line that is
+a scrap rather than a word.
+
+The other guard it threatened - 'tall' must not recommend an
+over-hyphenated block - is real, and `_LINE_PEN_MAX = 0.9` is the
+largest ceiling that leaves it standing. That is why it is 0.9 and not
+the 1.2 the balloon benchmark alone preferred.

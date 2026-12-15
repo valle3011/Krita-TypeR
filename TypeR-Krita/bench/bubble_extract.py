@@ -148,6 +148,51 @@ for path, blocks in sorted(by_page.items()):
         y0, y1 = int(ys.min()), int(ys.max()) + 1
         sub = mask[y0:y1, x0:x1]
         area, rx0, ry0, rx1, ry1 = (int(v) for v in widest_rect(sub))
+        # the silhouette the plugin would see: _sel_shape samples the
+        # selection into 20 width fractions, normalised to the widest
+        sh, sw = sub.shape
+
+        def _profile(n):
+            out = []
+            for i in range(n):
+                yy = min(sh - 1, int((i + 0.5) / float(n) * sh))
+                out.append(float(sub[yy].sum()) / sw)
+            top = max(out) or 1.0
+            return [round(v / top, 4) for v in out]
+
+        prof = _profile(20)
+        top = 1.0
+
+        def _spans(n):
+            """Per band, the stretch of x the WHOLE band offers: the
+            longest white run of each of its rows, intersected. A row's
+            total white is not a usable width - it may be two lobes and
+            a gap - and a rectangle needs the same x range in every row
+            it spans."""
+            out = []
+            for i in range(n):
+                lo, hi = 0.0, 1.0
+                y0 = int(i / float(n) * sh)
+                y1 = max(y0 + 1, int((i + 1) / float(n) * sh))
+                for yy in range(y0, y1):
+                    row = sub[yy]
+                    xs = np.nonzero(row)[0]
+                    if xs.size == 0:
+                        lo, hi = 0.0, 0.0
+                        break
+                    # longest contiguous run in this row
+                    brk = np.nonzero(np.diff(xs) > 1)[0]
+                    starts = np.concatenate(([0], brk + 1))
+                    ends = np.concatenate((brk, [xs.size - 1]))
+                    k = int(np.argmax(ends - starts))
+                    a, b = int(xs[starts[k]]), int(xs[ends[k]]) + 1
+                    lo, hi = max(lo, a / float(sw)), min(hi, b / float(sw))
+                    if hi <= lo:
+                        lo, hi = 0.0, 0.0
+                        break
+                out.append([round(lo, 4), round(hi, 4)])
+            return out
+        fill = float(sub.sum()) / float(sh * sw)
         out.append({
             "chapter": r["chapter"], "page": r["page"], "font": r["font"],
             "px": r["px"], "bold": r["bold"], "lines": r["lines"],
@@ -158,6 +203,13 @@ for path, blocks in sorted(by_page.items()):
             "rect": [(x0 + rx0) * STEP, (y0 + ry0) * STEP,
                      (rx1 - rx0 + 1) * STEP, (ry1 - ry0 + 1) * STEP],
             "bubble_area": int(mask.sum()) * STEP * STEP,
+            "rows": prof,
+            "rows40": _profile(40),
+            "rows80": _profile(80),
+            "spans": _spans(20),
+            "fill": round(fill, 4),
+            "shape": "round" if fill < 0.9 else "rect",
+            "page_w": r.get("page_w"),
             "clean": cpath,
             "path": path,
         })

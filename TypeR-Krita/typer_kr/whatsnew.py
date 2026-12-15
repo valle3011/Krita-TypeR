@@ -13,6 +13,106 @@ first, and each carries both interface languages, like the rest of the plugin.
 
 #: [(version, {lang: [line, ...]}), ...] - newest first.
 CHANGELOG = [
+    ("1.24", {
+        "en": [
+            "BubblR is no longer hidden. The tab finds the speech bubbles "
+            "on a page, numbers them in reading order and hands them to "
+            "the Batch tab, so a whole page can be lettered in one run "
+            "instead of bubble by bubble. It is honest work, not magic: "
+            "on a finished chapter it found 15 of 15 balloons on one page "
+            "and around two things per ten pages that are not balloons at "
+            "all - a title logo, a white flash behind an effect. Look at "
+            "the numbered preview before you let a run go, and "
+            "right-click a box to drop it. The detector is only told "
+            "where text sits; nothing is written to the page until you "
+            "start the run, and the whole run is one undo.",
+            "The detector reads 16-bit pages. It used to refuse them "
+            "outright - only 8-bit RGBA or grayscale documents work - "
+            "which made it useless on a whole run of chapters for no "
+            "reason: it works from a grey copy of the page either way.",
+            "A speech bubble is fitted as an ellipse and a caption box as "
+            "a rectangle, decided by tracing the balloon's own outline "
+            "rather than by how white the box is. On a cleaned page every "
+            "balloon is empty white, so the old test called almost all of "
+            "them caption boxes, the selection became a rectangle, and "
+            "the text came out too big. The box is also pushed out to the "
+            "balloon's edge first, because the detector learned boxes "
+            "around the writing and the balloon is bigger than that. "
+            "Measured against a finished chapter of real lettering, the "
+            "size the plugin picks went from a third too big to the "
+            "letterer's own, with nine in ten inside a quarter of it.",
+            "Ctrl+Alt+B opens the page in a window of its own: this "
+            "page's script lines on one side, what you marked on the "
+            "other, and one button. Advanced mode widens it by the real "
+            "shaper and style panels - the same widgets the tabs use, on "
+            "loan - so a line can have its own font or preset without "
+            "leaving the window. Clicking a line moves the docker to it.",
+            "A page run has its own size range, in the Batch window. The "
+            "size field in the Style tab belongs to the line you are "
+            "typing and no longer reaches into a run. The smaller end is "
+            "a real limit: a bubble that cannot hold the smallest size is "
+            "left for you rather than filled with something nobody can "
+            "read.",
+            "Several outlines per text, each with its own width and "
+            "colour, and padding that can differ left-to-right from "
+            "top-to-bottom.",
+            "Swap writes its pages through the same code as the "
+            "standalone SwapR again, including its fix for a namespace "
+            "that could come out as <DOC> with a prefix - a file Krita "
+            "then refuses to open.",
+        ],
+        "de": [
+            "BubblR ist nicht mehr versteckt. Der Reiter findet die "
+            "Sprechblasen einer Seite, nummeriert sie in Leserichtung und "
+            "übergibt sie dem Batch-Reiter, sodass eine ganze Seite in "
+            "einem Durchlauf gesetzt wird statt Blase für Blase. Ehrliche "
+            "Arbeit, keine Zauberei: auf einem fertigen Kapitel fand er "
+            "auf einer Seite 15 von 15 Blasen und pro zehn Seiten etwa "
+            "zwei Dinge, die gar keine sind - ein Titel-Logo, eine weiße "
+            "Blitzfläche hinter einem Effekt. Sieh dir die nummerierte "
+            "Vorschau an, bevor du einen Lauf startest, und wirf einen "
+            "Kasten mit Rechtsklick weg. Der Detektor sagt nur, wo Text "
+            "sitzt; auf die Seite geschrieben wird erst beim Lauf, und "
+            "der ganze Lauf ist ein einziges Rückgängig.",
+            "Der Detektor liest 16-Bit-Seiten. Vorher hat er sie "
+            "rundheraus abgelehnt - nur 8-Bit-RGBA oder Graustufen - und "
+            "war damit auf einem ganzen Kapitelblock ohne Grund "
+            "unbrauchbar: er arbeitet ohnehin mit einer grauen Kopie der "
+            "Seite.",
+            "Eine Sprechblase wird als Ellipse gefüllt, ein Kastentext "
+            "als Rechteck - entschieden daran, ob sich die Blasenkontur "
+            "nachzeichnen lässt, nicht daran, wie weiß der Kasten innen "
+            "ist. Auf einer gecleanten Seite ist jede Blase leer und "
+            "weiß, weshalb der alte Test fast alle für Kastentexte hielt, "
+            "die Auswahl ein Rechteck wurde und der Text zu groß kam. Der "
+            "Kasten wächst zudem erst auf den Blasenrand, weil der "
+            "Detektor Kästen um die Schrift gelernt hat und die Blase "
+            "größer ist. Gegen ein fertig gesetztes Kapitel gemessen: von "
+            "einem Drittel zu groß auf die Größe des Letterers selbst, "
+            "neun von zehn innerhalb eines Viertels davon.",
+            "Strg+Alt+B öffnet die Seite in einem eigenen Fenster: links "
+            "die Skriptzeilen dieser Seite, rechts, was du markiert hast, "
+            "und ein Knopf. Der erweiterte Modus stellt die echten "
+            "Shaper- und Stil-Panels daneben - dieselben Bedienelemente "
+            "wie in den Reitern, ausgeliehen -, sodass eine Zeile ihre "
+            "eigene Schrift oder ihr eigenes Preset bekommen kann, ohne "
+            "das Fenster zu verlassen. Ein Klick auf eine Zeile bewegt "
+            "den Docker mit.",
+            "Ein Seitenlauf hat seinen eigenen Größenbereich, im "
+            "Batch-Fenster. Die Größe im Style-Reiter gehört der Zeile, "
+            "die du tippst, und greift nicht mehr in einen Lauf hinein. "
+            "Die Untergrenze gilt wirklich: eine Blase, in die nicht "
+            "einmal die kleinste Größe passt, bleibt für dich liegen, "
+            "statt unleserlich gefüllt zu werden.",
+            "Mehrere Konturen pro Text, jede mit eigener Breite und "
+            "Farbe, und eine Polsterung, die seitlich anders sein darf "
+            "als oben und unten.",
+            "Swap schreibt seine Seiten wieder durch denselben Code wie "
+            "das eigenständige SwapR - mitsamt dessen Korrektur an einem "
+            "Namensraum, der sonst als <DOC> mit Präfix herauskommen "
+            "kann, und eine solche Datei öffnet Krita nicht mehr.",
+        ],
+    }),
     ("1.23", {
         "en": [
             "Ctrl+Alt+C now opens a window with three tabs: Color, "

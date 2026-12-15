@@ -11,10 +11,39 @@ import os
 import subprocess
 import time
 
-# Where the ai/ folder is expected when the user never picked one (the
-# development checkout on this machine); the docker stores a user-picked
-# path in the Krita setting "bubblr_test/aidir".
-DEFAULT_AI_DIR = r"C:\Users\valle\Desktop\ClaudeProgram\BubblR-Test\ai"
+# Where to look for the ai/ folder when the user never picked one. The
+# docker stores a user-picked path in the Krita setting
+# "bubblr_test/aidir"; that always wins. These are only fallbacks, tried
+# in order, so a moved checkout does not leave the plugin pointing at a
+# folder that stopped existing:
+#   1. the BUBBLR_AI_DIR environment variable, if set
+#   2. an ai/ folder sitting next to the plugin's own checkout
+#   3. a BubblR-Test/ai next to it, one and two levels up
+_HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+
+def default_ai_dirs():
+    """The fallback locations, most specific first. Nothing is checked
+    for existence here - find_ai_dir() does that."""
+    out = []
+    env = os.environ.get("BUBBLR_AI_DIR", "").strip()
+    if env:
+        out.append(env)
+    up1 = os.path.dirname(_HERE)
+    up2 = os.path.dirname(up1)
+    for root in (_HERE, up1, up2):
+        out.append(os.path.join(root, "ai"))
+        out.append(os.path.join(root, "BubblR-Test", "ai"))
+    return out
+
+
+# Kept as a name for callers that want a single string; it is the first
+# fallback that actually holds a detect.py, else the last candidate.
+DEFAULT_AI_DIR = next(
+    (d for d in default_ai_dirs()
+     if os.path.exists(os.path.join(d, "detect.py"))),
+    default_ai_dirs()[-1])
+
 DETECT_TIMEOUT = 90            # seconds; first run loads the 170 MB model
 PANEL_TIMEOUT = 240           # Magi is large; first run also downloads it
 
@@ -31,10 +60,50 @@ def _venv_python(ai_dir):
     return os.path.join(ai_dir, ".venv", "Scripts", "python.exe")
 
 
+def venv_base(ai_dir):
+    """The interpreter a venv was built on, from its `pyvenv.cfg`, or ''.
+
+    A venv's own `python.exe` is a 270 KB launcher: it reads this file,
+    goes to that interpreter for the standard library, and without it
+    says only `No Python at "..."`. The file is therefore the one place
+    that can be checked before anything is run.
+    """
+    cfg = os.path.join(ai_dir or "", ".venv", "pyvenv.cfg")
+    try:
+        with open(cfg, "r", encoding="utf-8", errors="replace") as fh:
+            for line in fh:
+                key, _sep, val = line.partition("=")
+                if key.strip().lower() == "home":
+                    return val.strip().strip('"')
+    except Exception:                                   # noqa: BLE001
+        pass
+    return ""
+
+
+def venv_problem(ai_dir):
+    """Why this folder's venv will not run, in one line, or ''.
+
+    Checked up front because the alternative is finding out in the
+    middle of a page: the folder looks perfectly usable - detect.py is
+    there, so is the venv's python.exe - right up to the moment the
+    interpreter it was built on turns out to have been uninstalled.
+    """
+    if not ai_dir:
+        return ""
+    if not os.path.exists(_venv_python(ai_dir)):
+        return "no venv (run setup.ps1 in %s)" % ai_dir
+    base = venv_base(ai_dir)
+    if base and not os.path.isdir(base):
+        return ("the venv was built on a Python that is gone: %s "
+                "- reinstall it, or rebuild the venv" % base)
+    return ""
+
+
 def find_ai_dir(setting_value=""):
-    """Return a usable ai/ folder (setting first, then the default
-    location) or None. Usable = detect.py plus the venv python exist."""
-    for cand in (setting_value, DEFAULT_AI_DIR):
+    """Return a usable ai/ folder (the setting first, then the fallback
+    locations from default_ai_dirs()) or None. Usable = detect.py plus
+    the venv python exist."""
+    for cand in [setting_value] + default_ai_dirs():
         if not cand:
             continue
         if (os.path.exists(os.path.join(cand, "detect.py"))

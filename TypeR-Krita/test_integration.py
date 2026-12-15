@@ -315,6 +315,27 @@ check("double outline -> 3 text layers (outer + inner + fill)",
 check("double outline stroke widths are outer=14, inner=6 (no doubling)",
       svg and 'stroke-width="14' in svg and 'stroke-width="6' in svg)
 
+# ...and two was only ever a number somebody picked. A list of any length
+# goes the same way: one text copy per ring, widest laid down first so a
+# narrow one is not buried by a wider one.
+ok, key, svg = insert(outline=True, outline_color=QColor(255, 255, 255),
+                      outline_px=6,
+                      rings=[("#ffffff", 4), ("#ff0000", 9),
+                             ("#000000", 15), ("#00ff00", 22)])
+check("four outlines -> 5 text layers (four rings + fill)",
+      svg and svg.count("<text") == 5)
+check("...all four widths are there",
+      svg and all('stroke-width="%d' % w in svg for w in (4, 9, 15, 22)))
+check("...and they are laid down widest first",
+      svg and (svg.index('stroke-width="22') < svg.index('stroke-width="15')
+               < svg.index('stroke-width="9') < svg.index('stroke-width="4')))
+check("the handed-in list wins over the two old arguments",
+      svg and 'stroke-width="6' not in svg)
+ok, key, svg = insert(outline=False, outline_color=QColor(255, 255, 255),
+                      outline_px=6, rings=[("#fff", 4), ("#000", 9)])
+check("outlines switched off switches ALL of them off",
+      svg and svg.count("<text") == 1)
+
 ok, key, svg = insert(outline=False, outline_color=QColor(255, 255, 255),
                       outline_px=0)
 check("no outline -> a single fill text layer",
@@ -1173,6 +1194,9 @@ if imported:
         # omits a PRESENT one (Fonts) must not shuffle tabs around — the missing
         # id is ignored and the unlisted tab lands at the end, content in sync.
         _KR_APP._settings[("typer_kr", "tabOrderRepairV2")] = "done"
+        for _k in ("enableBatch", "enableSfx", "enableSwap",
+                   "enableGiongo"):
+            _KR_APP._settings[("typer_kr", _k)] = "true"
         _KR_APP._settings[("typer_kr", "enableBubblr")] = "false"
         _KR_APP._settings[("typer_kr", "tabOrder")] = \
             "type,style,setup,bubblr,shapr,sfx"
@@ -1186,6 +1210,51 @@ if imported:
               all(_d.main_tabs.widget(i) is _d._tab_pages.get(_bar.tabData(i))
                   for i in range(_d.main_tabs.count())))
         _d.deleteLater()
+
+        # What a brand-new installation starts with. Ten tabs on the first
+        # morning is the loudest single reason this is called harder to use
+        # than the tool it is modelled on; every one of these is a tick in
+        # Setup away.
+        for _k in ("enableBubblr", "enableBatch", "enableSfx", "enableSwap",
+                   "enableGiongo", "enableShapr", "enableFonts",
+                   "tabDefaultsV3", "tabOrder"):
+            _KR_APP._settings.pop(("typer_kr", _k), None)
+        for _k in TK.TyperDocker._USED_BEFORE_KEYS:
+            _KR_APP._settings.pop(("typer_kr", _k), None)
+        _KR_APP._settings[("typer_kr", "tabOrderRepairV2")] = "done"
+        _fresh = TK.TyperDocker()
+        _fb = _fresh.main_tabs.tabBar()
+        _ftabs = [_fb.tabData(i) for i in range(_fresh.main_tabs.count())]
+        check("a fresh installation starts without the extra tabs",
+              not ({"bubblr", "batch", "sfx", "swap", "giongo"}
+                   & set(_ftabs)))
+        check("...but with TextShapR and Fonts, which were asked for",
+              "shapr" in _ftabs and "fonts" in _ftabs)
+        check("...and it writes down that the question has been asked",
+              _KR_APP._settings.get(("typer_kr", "tabDefaultsV3")) == "done")
+        _fresh.deleteLater()
+        # ...and somebody who has been using them does not lose them to an
+        # update: the old answer is written out as if they had set it
+        for _k in ("enableBubblr", "enableBatch", "enableSfx", "enableSwap",
+                   "enableGiongo", "tabDefaultsV3"):
+            _KR_APP._settings.pop(("typer_kr", _k), None)
+        _KR_APP._settings[("typer_kr", "presets")] = "{}"   # an old hand
+        _old = TK.TyperDocker()
+        _ob = _old.main_tabs.tabBar()
+        _otabs = [_ob.tabData(i) for i in range(_old.main_tabs.count())]
+        check("an installation that has used TypeR keeps its tabs",
+              {"batch", "sfx", "swap", "giongo"}.issubset(set(_otabs)))
+        check("...written down explicitly, not left to the default",
+              _KR_APP._settings.get(("typer_kr", "enableSfx")) == "true")
+        _old.deleteLater()
+        # the question is asked once: turning one off afterwards sticks
+        _KR_APP._settings[("typer_kr", "enableSfx")] = "false"
+        _again = TK.TyperDocker()
+        check("...and the migration does not run a second time",
+              _again._tab_index_of("sfx") is None)
+        _again.deleteLater()
+        for _k in TK.TyperDocker._USED_BEFORE_KEYS:
+            _KR_APP._settings.pop(("typer_kr", _k), None)
 
         # One-time repair clears a corrupted order exactly once.
         _KR_APP._settings.pop(("typer_kr", "tabOrderRepairV2"), None)
@@ -1815,6 +1884,7 @@ if imported:
         check("a size passed in by a caller is still the cap",
               _told and _told[0]["px"] <= 15)
 
+
         # Match keeps a page even, auto size or not
         _ad._last_insert_px = 14
         _aw.match_btn.setChecked(True)
@@ -1939,6 +2009,7 @@ if imported:
     try:
         _KR_APP._settings[("typer_kr", "tabOrderRepairV2")] = "done"
         _KR_APP._settings.pop(("typer_kr", "tabOrder"), None)
+        _KR_APP._settings[("typer_kr", "enableBatch")] = "true"
         _was_locked = TK.BUBBLR_LOCKED
         TK.BUBBLR_LOCKED = True
         _lk = TK.TyperDocker()
@@ -2123,8 +2194,9 @@ if imported:
     try:
         _KR_APP._settings[("typer_kr", "tabOrderRepairV2")] = "done"
         _KR_APP._settings.pop(("typer_kr", "tabOrder"), None)
+        _KR_APP._settings[("typer_kr", "enableBatch")] = "true"
         _td = TK.TyperDocker()
-        check("the Batch tab is present by default",
+        check("the Batch tab is there once it is switched on",
               _td._tab_index_of("batch") is not None)
         check("marking, page view and the run live on the Batch tab",
               _td._panel_tab.get("batch_mark") == "batch"
@@ -3842,6 +3914,31 @@ if imported:
         check("and neither keeps the buttons of a window of its own",
               _fc.pattern.apply_sel_btn.isHidden()
               and _fc.pattern.findChild(TK.QDialogButtonBox).isHidden())
+        # the rings: as many as you like, and NOT one of the tabs - an
+        # outline is not a fill, it sits around whatever the fill is
+        _seen_rings = []
+        _fc.outlinesChanged.connect(
+            lambda on, r: _seen_rings.append((on, list(r))))
+        _fc.set_outlines(True, [("#ffffff", 4), ("#000000", 10)])
+        check("the window shows the outlines the text has",
+              _fc.outlines() == (True, [("#ffffff", 4.0), ("#000000", 10.0)])
+              and _seen_rings == [])
+        _fc._add_ring()
+        _fc._add_ring()
+        check("another one, and another, each wider than the widest",
+              [px for _c, px in _fc.outlines()[1]] == [4.0, 10.0, 14.0, 18.0])
+        check("...and every change is announced, so the preview can follow",
+              len(_seen_rings) == 2)
+        _fc._drop_ring(0)
+        check("one can be taken out of the middle without disturbing the rest",
+              [px for _c, px in _fc.outlines()[1]] == [10.0, 14.0, 18.0])
+        _fc._set_ring_px(0, 2)
+        check("...and one can be made narrower",
+              _fc.outlines()[1][0][1] == 2.0)
+        _fc.outline_chk.setChecked(False)
+        check("switching outlines off says so without losing the list",
+              _fc.outlines()[0] is False
+              and len(_fc.outlines()[1]) == 3)
         _fc.deleteLater()
 
         # Setup's standing answer for SFX letters that overlap. It is a
@@ -4199,6 +4296,507 @@ _fdlg.deleteLater()
 check("the panel outlives the window it was lent to",
       _fpanel.parent() is _fhome)
 
+
+# --- Ctrl+Alt+B: the page run, in front of the page ------------------------
+# The Batch tab worked out which page you were on from where the cursor sat
+# in the script, which is where you were last reading, not where you are.
+if imported:
+    try:
+        from typer_kr.batch_ui import BatchWindow as _BW
+
+        check("Ctrl+Alt+B is one of the built-in keys",
+              ("Ctrl+Alt+B", "open_batch_window", "key_batch_window")
+              in TK.BUILTIN_KEYS)
+        _bd = TK.TyperDocker()
+        check("...and the docker answers to it",
+              callable(getattr(_bd, "open_batch_window", None)))
+        _bd._pairs = [("あ", "one"), ("い", "two"), ("う", "three"),
+                      ("え", "four")]
+        _bd._pair_pages = ["9", "9", "10", "10"]
+        _bd._done = set([2])
+        check("the lines of a page are that page's, with what is done marked",
+              _bd._batch_lines_for("10")
+              == [(2, "three", True), (3, "four", False)])
+        check("...and a script with no pages at all is one page",
+              len(_bd._batch_lines_for("")) == 4)
+        _started = []
+        _bd.on_bp_batch_start = lambda: _started.append(
+            (list(_bd._bp_boxes), list(_bd._bp_assign)))
+        _bd._bp_refresh = lambda *_a: None
+        _box = {"x": 0, "y": 0, "w": 10, "h": 10, "kind": "bubble"}
+        _bd._batch_insert([(_box, 3)])
+        check("inserting hands the plan to the run that already exists",
+              _started == [([_box], [3])])
+        # the balloon's own silhouette has to survive all the way into the
+        # run, or the fitter is back to an oval drawn round the box
+        _shaped = {"x": 0, "y": 0, "w": 4, "h": 4, "kind": "bubble",
+                   "shape": "round", "mask": bytes([0, 255, 255, 0] * 4)}
+        _bd._batch_insert([(_shaped, 3)])
+        check("...with the kept silhouette still on it",
+              _bd._bp_boxes[0].get("mask") == _shaped["mask"])
+
+        # the window itself, with everything handed in
+        _marks = [{"x": 300, "y": 10, "w": 80, "h": 60, "kind": "bubble"},
+                  {"x": 40, "y": 20, "w": 80, "h": 60, "kind": "bubble"},
+                  {"x": 100, "y": 200, "w": 70, "h": 50, "kind": "sfx"}]
+        _got = []
+        _off = [1]
+        _bsrc = {
+            "page_name": lambda: "page_009.png.kra",
+            "page_image": lambda: None,
+            "page_size": lambda: (400, 600),
+            "labels": lambda: [str(i) for i in range(1, 13)],
+            "lines": lambda lab: ([(7, "left one", False),
+                                   (8, "right one", False)]
+                                  if lab == "10" else []),
+            "marks": lambda: _marks,
+            "offset": lambda: _off[0],
+            "set_offset": lambda n: _off.__setitem__(0, n),
+            "insert": lambda pairs, styles=None:
+                _got.append((pairs, styles)),
+        }
+        _bw = _BW(None, _bd._tr, _bsrc)
+        check("the window finds the script page from the file name",
+              _bw.page_combo.currentData() == "10")
+        check("...and shows that page's lines",
+              _bw.lines_list.count() == 2)
+        _plan = _bw.plan()
+        check("two marks for two lines is a plan with nothing to report",
+              _plan["safe"] and len(_plan["pairs"]) == 2)
+        check("an SFX mark takes no line and no number",
+              _bw._numbers()[2] == 0 and sorted(_bw._numbers()) == [0, 1, 2])
+        _bw._on_insert()
+        check("Insert hands over the marks paired with the lines, in order",
+              len(_got) == 1 and [u for _b, u in _got[0][0]] == [7, 8])
+        check("...and a style per pair, empty while simple mode is on",
+              _got[0][1] == [{}, {}])
+
+        # The run's own size range. The Style tab's size field is about the
+        # line being typed and must not reach into a page run.
+        _cap = [(11, 42)]
+        _cap_set = []
+        _bsrc2 = dict(_bsrc)
+        _bsrc2["size_cap"] = lambda: _cap[0]
+        _bsrc2["set_size_cap"] = lambda lo, hi: (_cap_set.append((lo, hi)),
+                                                 _cap.__setitem__(0, (lo, hi)))
+        _bw2 = _BW(None, _bd._tr, _bsrc2)
+        check("the window starts from the size range it was handed",
+              _bw2.size_min.value() == 11 and _bw2.size_max.value() == 42)
+        _bw2.size_max.setValue(60)
+        check("changing the largest size is handed straight back",
+              _cap_set and _cap_set[-1] == (11, 60))
+        _bw2.size_min.setValue(80)
+        check("a smallest size pushed past the largest takes it along",
+              _bw2.size_max.value() == 80 and _cap_set[-1] == (80, 80))
+        _bw2.size_max.setValue(20)
+        check("...and the other way round too",
+              _bw2.size_min.value() == 20 and _cap_set[-1] == (20, 20))
+        # a window whose host offers no range at all must still come up
+        _bw3 = _BW(None, _bd._tr, _bsrc)
+        check("a host that offers no range does not stop the window opening",
+              _bw3.size_min.value() > 0 and _bw3.size_max.value() > 0)
+
+        # the docker's own end of it: unset, the range starts from the size
+        # the Style tab shows, so nothing changes until it is changed
+        _bd.size_spin.setValue(37)
+        TK.Krita.instance().writeSetting("typer_kr", "batchMinPx", "")
+        TK.Krita.instance().writeSetting("typer_kr", "batchMaxPx", "")
+        check("unset, the batch range ends at the size the Style tab shows",
+              _bd._batch_size_cap()[1] == 37)
+        check("...and starts at the smallest size the fitter knows",
+              _bd._batch_size_cap()[0] == TK.SHAPER_MIN_PX)
+        _bd._batch_set_size_cap(18, 30)
+        check("a range that was set is the one that comes back",
+              _bd._batch_size_cap() == (18, 30))
+        _bd._batch_set_size_cap(50, 20)
+        check("a range stored back to front is handed out in order",
+              _bd._batch_size_cap()[0] <= _bd._batch_size_cap()[1])
+        _bd._batch_set_size_cap(0, 0)
+
+        # Advanced: the same window, one column wider - and the column
+        # holds the REAL shaper and style panels, on loan from the docker.
+        # Rebuilding them would be a second copy of everything that holds
+        # the state, and the two would drift the first time one was used.
+        # this block stands on its own: two marks, two lines, page 10
+        _off[0] = 1
+        _bsrc["marks"] = lambda: [
+            {"x": 300, "y": 10, "w": 80, "h": 60, "kind": "bubble"},
+            {"x": 40, "y": 20, "w": 80, "h": 60, "kind": "bubble"}]
+        _lent, _back, _applied, _watch = [], [], [], []
+        _page = {"font": "Anime Ace 2.0 BB", "preset": None}
+
+        def _lend():
+            _lent.append(1)
+            return [("shapr_panel", _QW2()), ("font_picker", _QW2()),
+                    ("presets", _QW2())]
+
+        _bsrc["lend_panels"] = _lend
+        _bsrc["return_panels"] = lambda: _back.append(1)
+        _bsrc["current_style"] = lambda: dict(_page)
+        _bsrc["apply_style"] = lambda st: _applied.append(dict(st or {}))
+        _bsrc["watch_style"] = lambda fn: _watch.append(fn)
+        _bsrc["unwatch_style"] = lambda: _watch.append(None)
+        _adv = _BW(None, _bd._tr, _bsrc)
+        check("it starts simple, with the column out of the way",
+              _adv.adv_btn.isChecked() is False
+              and _adv.adv_panel.isHidden() and not _lent)
+        _adv.adv_btn.setChecked(True)
+        check("switching it on borrows the panels rather than copying them",
+              len(_lent) == 1 and len(_adv._lent) == 3
+              and not _adv.adv_panel.isHidden())
+        check("...the shaper on one side, the style on the other",
+              _adv.adv_left_lay.count() == 1
+              and _adv.adv_right_lay.count() == 2)
+        check("...and it takes note of what the page itself is set to",
+              _adv._page_style == _page and len(_watch) == 1)
+
+        _fire = _watch[0]
+        _adv.lines_list.setCurrentRow(0)
+        _fire({"font": "CCWildWords", "preset": None})
+        check("picking a font while a line is selected books it on THAT line",
+              _adv.line_styles() == {7: {"font": "CCWildWords"}})
+        check("...and says so in the list, where you look",
+              _adv.lines_list.item(0).text().startswith("•"))
+        _shown = []
+        _adv._src["show_line"] = lambda u, box=None: _shown.append((u, box))
+        _applied[:] = []
+        _adv.lines_list.setCurrentRow(1)
+        check("moving to a line with no style of its own shows the page's",
+              _applied and _applied[-1] == _page)
+        # the shaper fits the docker's current text into the selection, so
+        # clicking a line here has to move both or the cards keep showing
+        # the line before
+        check("...and the docker is pointed at that line",
+              _shown and _shown[-1][0] == 8)
+        check("...with the balloon that line is going into",
+              _shown[-1][1] is not None
+              and _shown[-1][1]["x"] == 40)
+        _applied[:] = []
+        _adv.lines_list.setCurrentRow(0)
+        check("...and moving back shows that line's own",
+              _applied and _applied[-1] == {"font": "CCWildWords"})
+        check("showing a style is not the same as picking one",
+              _adv.line_styles() == {7: {"font": "CCWildWords"}})
+        _fire(dict(_page))
+        check("setting a line back to the page's style drops it again",
+              7 not in _adv.line_styles())
+
+        _fire({"font": "Argone", "preset": None})
+        _adv._adv_same_for_all()
+        check("'give every line this' does exactly that",
+              all(v == {"font": "Argone"}
+                  for v in _adv.line_styles().values())
+              and len(_adv.line_styles()) == 2)
+        _adv._adv_clear()
+        check("and one line can be handed back to the page's style",
+              7 not in _adv.line_styles() and 8 in _adv.line_styles())
+
+        _got2 = []
+        # the window took a copy of the sources when it was built, so this
+        # has to go into ITS copy, not the dict it was built from
+        _adv._src["insert"] = lambda pairs, styles=None: _got2.append(styles)
+        _adv._on_insert()
+        check("the styles go out in the order the pairs do",
+              _got2 == [[{}, {"font": "Argone"}]])
+        check("...and finishing hands the panels back",
+              _back and _adv._lent == [])
+
+        _adv2 = _BW(None, _bd._tr, _bsrc)
+        _adv2.adv_btn.setChecked(True)
+        _adv2.adv_btn.setChecked(False)
+        check("switching it off hands them back too",
+              _adv2._lent == [] and len(_back) >= 2)
+        check("...and does not throw the choices away",
+              _adv2.line_styles() == {})
+        for _w in (_adv, _adv2):
+            _w.deleteLater()
+        for _k in ("lend_panels", "return_panels", "current_style",
+                   "apply_style", "watch_style", "unwatch_style"):
+            _bsrc.pop(_k, None)
+        _bsrc["insert"] = lambda pairs, styles=None: _got.append(
+            (pairs, styles))
+        # correcting the page is remembered as a shift: a chapter is off by
+        # the same amount all the way through
+        _bw2 = _BW(None, _bd._tr, _bsrc)
+        _bw2.page_combo.setCurrentIndex(_bw2.page_combo.findData("11"))
+        check("a corrected page is remembered as an offset, not as one page",
+              _off[0] == 2)
+        # and the case that must never pass silently
+        _bsrc["marks"] = lambda: _marks[:1]
+        _bw3 = _BW(None, _bd._tr, _bsrc)
+        check("one mark short is reported instead of filled in",
+              not _bw3.plan()["safe"]
+              and "count" in [c for c, _d in _bw3.plan()["problems"]])
+        # Watching the selection is the DOCKER's job, not the window's: by
+        # the time anybody opens a window about the marking, the marking is
+        # finished, and a finished selection cannot say how it was made.
+        def _mk(rects, w=400, h=300):
+            m = bytearray(w * h)
+            for (x, y, rw, rh) in rects:
+                for yy in range(y, y + rh):
+                    m[yy * w + x:yy * w + x + rw] = b"\xff" * rw
+            return (bytes(m), 0, 0, w, h)
+
+        class _FakeDoc(object):
+            def fileName(self):
+                return "page_009.png"
+
+        _KR_APP._settings[("typer_kr", "enableBatch")] = "true"
+        _sel = [_mk([(40, 40, 100, 80)])]
+        _bd._batch_doc = lambda: _FD
+        _FD = _FakeDoc()
+        _bd._batch_selection_mask = lambda: _sel[0]
+        _bd._mark_error = ""        # what the real Krita stub left behind
+        _bd._batch_forget_marks()
+        check("the watcher sees the first stroke", len(_bd._mark_seen) == 1)
+        _sel[0] = _mk([(40, 40, 100, 80), (138, 60, 100, 80)])
+        _bd._mark_watch()
+        check("a second balloon that touches the first stays its own mark",
+              len(_bd._mark_seen) == 2 and _bd._batch_watched() == 2)
+        check("...which one look at the finished selection cannot do",
+              len(TK.BB.regions_from_mask(_sel[0][0], 400, 300)) == 1)
+        _bd._mark_watch()
+        check("looking again when nothing moved changes nothing",
+              len(_bd._mark_seen) == 2)
+        # one balloon at a time, each its OWN selection - which is how the
+        # tool this is modelled on works, and its counter still climbs. A
+        # mark therefore outlives the selection that made it.
+        _sel[0] = _mk([(250, 40, 90, 90)])
+        _bd._mark_watch()
+        check("a mark outlives the selection that made it",
+              len(_bd._mark_seen) == 3)
+        _sel[0] = _mk([])
+        _bd._mark_watch()
+        check("...and deselecting everything does not throw them away",
+              len(_bd._mark_seen) == 3)
+        _bd._batch_forget_marks()
+        check("starting over is how they are cleared on purpose",
+              _bd._mark_seen == [])
+        _sel[0] = _mk([(40, 40, 100, 80), (138, 60, 100, 80)])
+        _bd._mark_watch()
+        # "nothing seen" has two causes that look the same from outside, so
+        # the watcher keeps a count of what it has actually been doing
+        _rep = _bd._batch_watch_report()
+        check("the watcher says how often it looked and what it found",
+              _rep["looks"] >= 0 and _rep["moves"] >= 3
+              and _rep["error"] == "" and _rep["watching"] is True)
+        _boom = _bd._batch_selection_mask
+        _bd._batch_selection_mask = lambda: 1 / 0
+        _bd._mark_watch_tick()
+        check("...and names what it swallowed instead of failing in silence",
+              "ZeroDivisionError" in _bd._batch_watch_report()["error"])
+        _bd._batch_selection_mask = _boom
+        _bd._mark_error = ""
+
+        # the window shows what the watcher has, and can cut one in two
+        _bsrc["marks"] = _bd._batch_marks
+        _bsrc["watched"] = _bd._batch_watched
+        _bsrc["forget_marks"] = _bd._batch_forget_marks
+        _bsrc["set_marks"] = _bd._batch_set_marks
+        _sel[0] = _mk([(40, 40, 100, 200), (40, 238, 100, 200)])
+        _bd._batch_forget_marks()
+        check("a selection already finished when it is first seen merges them",
+              len(_bd._mark_seen) == 1 and _bd._batch_watched() == 1)
+        _bw4 = _BW(None, _bd._tr, _bsrc)
+        check("the window shows the watcher's marks", len(_bw4._boxes) == 1)
+        _tall = dict(_bw4._boxes[0])
+        _bw4.split_btn.setChecked(True)
+        _bw4._on_box_click(0, _tall["x"] + 50, _tall["y"] + _tall["h"] // 2)
+        check("pointing at the join cuts the mark in two",
+              len(_bw4._boxes) == 2
+              and _bw4._boxes[0]["h"] + _bw4._boxes[1]["h"] == _tall["h"])
+        check("...and the watcher is told, so it keeps them apart",
+              len(_bd._mark_seen) == 2)
+        _bd._mark_watch()
+        _bw4.marks_changed()
+        check("...so the next look does not put them back together",
+              len(_bw4._boxes) == 2)
+        check("...and the two halves are numbered in place",
+              _bw4._numbers()[:2] == [1, 2])
+        # the detector and the marks, each doing what it is good at: it may
+        # DIVIDE a mark and POINT AT one you missed, never make one itself
+        # the page is 400x300, so these are the two halves of the merged
+        # mark plus one balloon well away from it
+        _found = [{"x": 40, "y": 45, "w": 100, "h": 110, "kind": "bubble"},
+                  {"x": 40, "y": 175, "w": 100, "h": 110, "kind": "bubble"},
+                  {"x": 250, "y": 40, "w": 90, "h": 90, "kind": "bubble"}]
+        _bsrc["detect"] = lambda: list(_found)
+        _bw6 = _BW(None, _bd._tr, _bsrc)
+        check("before it runs, one mark covers both balloons",
+              len(_bw6._boxes) == 1)
+        _bw6._on_detect()
+        check("the detector divides the mark that held two balloons",
+              len(_bw6._boxes) == 2 and _bw6._split_by_ai == 1)
+        check("...and says so in the verdict instead of doing it quietly",
+              _bw6._detector_lines()
+              and "bw_split_ai" not in _bw6._detector_lines()[0])
+        check("...and names the balloon nothing is marked on",
+              len(_bw6._missing) == 1
+              and (_bw6._missing[0]["x"], _bw6._missing[0]["y"]) == (250, 40))
+        check("...which is drawn on the page, not just counted",
+              len(_bw6.view._ghosts) == 1)
+        _bw6._on_ghost_click(0)
+        check("clicking it takes it as a mark, in reading order",
+              len(_bw6._boxes) == 3 and _bw6._missing == []
+              and _bw6._boxes[0]["x"] == 250)
+        check("...and the watcher is told, so it is not handed back",
+              len(_bd._mark_seen) == 3)
+        _bsrc["detect"] = lambda: []
+        _bw6._on_detect()
+        check("a detector that finds nothing changes nothing",
+              len(_bw6._boxes) == 3 and _bw6._missing == [])
+        _bw6.deleteLater()
+
+        _bw4.restart_marks()
+        check("starting over reads the selection as it stands again",
+              len(_bw4._boxes) == 1)
+        _bw4.deleteLater()
+        for _w in (_bw, _bw2, _bw3, _bw4):
+            _w.deleteLater()
+        _bd.deleteLater()
+    except Exception:                               # pragma: no cover
+        check("batch-window suite ran", False)
+        import traceback
+        traceback.print_exc()
+
+
+
+# --- swapr/kra.py: the vendored numpy guard -------------------------------
+# kra.py is SwapR's file with one change - numpy is optional, because Krita
+# ships none. The fallbacks only earn that by producing the same bytes as the
+# numpy path, which is what this checks. Krita itself is the real judge of a
+# .kra, so the point is equality with the code that writes the files SwapR has
+# been producing all along, not a round trip through our own decompressor.
+import importlib.util as _ilu                                  # noqa: E402
+import os as _os_k                                             # noqa: E402
+
+_KRA_PATH = _os_k.path.join(_os_k.path.dirname(_os_k.path.abspath(__file__)),
+                            "typer_kr", "swapr", "kra.py")
+
+
+def _load_kra(name, pure):
+    _s = _ilu.spec_from_file_location(name, _KRA_PATH)
+    _m = _ilu.module_from_spec(_s)
+    _s.loader.exec_module(_m)
+    if pure:
+        _m.np = None
+    return _m
+
+
+_KNP = _load_kra("swapr_kra_np", False)
+_KPY = _load_kra("swapr_kra_py", True)
+
+check("swap: this Python has numpy, so both paths can be compared",
+      _KNP.np is not None and _KPY.np is None)
+
+# A layer that is not a whole number of tiles wide or tall, with a grey bar,
+# a transparent column and a fully empty tile row - the cases that separate
+# the two implementations if they are going to separate at all.
+_W, _H = 100, 70
+_rows = []
+for _y in range(_H):
+    _v = 0x80 if 20 <= _y < 30 else 0xFF
+    _row = bytearray()
+    for _x in range(_W):
+        # a hole has to be all four bytes zero - that is what Krita calls
+        # an empty tile, and what skip_empty is allowed to leave out
+        if _x > 90 or _y >= 64:
+            _row += b"\x00\x00\x00\x00"
+        else:
+            _row += bytes((_v, _v, _v, 255))
+    _rows.append(bytes(_row))
+_LAYER = b"".join(_rows)
+
+_diff = [(_ps, _skip)
+         for _ps in (4, 8) for _skip in (False, True)
+         if _KNP.build_tile_blob(_LAYER, _W, _H, 64, 64, _ps, _skip)
+         != _KPY.build_tile_blob(_LAYER, _W, _H, 64, 64, _ps, _skip)]
+check("swap: with and without numpy a layer comes out as the same bytes",
+      not _diff)
+
+# skip_empty must drop the same tiles on both paths, and really drop some
+_blob_all = _KPY.build_tile_blob(_LAYER, _W, _H, 64, 64, 4, False)
+_blob_few = _KPY.build_tile_blob(_LAYER, _W, _H, 64, 64, 4, True)
+check("swap: skip_empty leaves out the tiles that are all zero",
+      _KPY.read_tile_header(_blob_few)[0].count
+      < _KPY.read_tile_header(_blob_all)[0].count)
+
+# the two properties Krita insists on, measured on the fallback's own output
+_hdr_k, _pos_k = _KPY.read_tile_header(_blob_all)
+_flags, _too_big = set(), 0
+while _pos_k < len(_blob_all):
+    _eol = _blob_all.find(b"\n", _pos_k)
+    _len = int(_blob_all[_pos_k:_eol].split(b",")[3])
+    _pos_k = _eol + 1
+    _flags.add(_blob_all[_pos_k])
+    if _len - 1 >= _hdr_k.tile_w * _hdr_k.tile_h * _hdr_k.pixel_size:
+        _too_big += 1
+    _pos_k += _len
+check("swap: every tile the fallback writes carries flag 1", _flags == {1})
+check("swap: ...and none is bigger than the raw tile", _too_big == 0)
+
+
+# --- BubblR: an ellipse for balloons, a rectangle for caption boxes --------
+# The page is cleaned, so both are empty white - which is exactly the case
+# the old "how white is the box" test could not tell apart. The outline can:
+# a caption box is white into its corners and leaves nothing to trace.
+_PW, _PH = 400, 200
+_page = bytearray(b"\x20" * (_PW * _PH))           # dark background
+
+
+def _fill_rect(x0, y0, x1, y1):
+    for _y in range(y0, y1):
+        for _x in range(x0, x1):
+            _page[_y * _PW + _x] = 255
+
+
+def _fill_ellipse(cx, cy, rx, ry):
+    for _y in range(cy - ry, cy + ry + 1):
+        for _x in range(cx - rx, cx + rx + 1):
+            if 0 <= _x < _PW and 0 <= _y < _PH:
+                _dx = (_x - cx) / float(rx)
+                _dy = (_y - cy) / float(ry)
+                if _dx * _dx + _dy * _dy <= 1.0:
+                    _page[_y * _PW + _x] = 255
+
+
+_fill_rect(20, 20, 180, 180)                        # caption box, 160x160
+_fill_ellipse(300, 100, 80, 80)                     # balloon, 160x160
+_boxes = [{"kind": "bubble", "x": 20, "y": 20, "w": 160, "h": 160},
+          {"kind": "bubble", "x": 220, "y": 20, "w": 160, "h": 160},
+          {"kind": "sfx", "x": 220, "y": 20, "w": 160, "h": 160}]
+TK.TyperDocker._bp_refine_shapes(_boxes, bytes(_page), _PW, _PH)
+
+check("bubblr: a caption box stays a rectangle",
+      _boxes[0]["shape"] == "rect" and "poly" not in _boxes[0])
+check("bubblr: a balloon becomes round",
+      _boxes[1]["shape"] == "round")
+# the traced outline decides that, but it is not what gets drawn: simplified
+# to a few dozen points it has corners, and a speech bubble reads as an oval
+check("bubblr: ...and keeps no polygon, so it is drawn as an ellipse",
+      "poly" not in _boxes[1])
+check("bubblr: free text (SFX) is left alone",
+      "shape" not in _boxes[2] and "poly" not in _boxes[2])
+# both are equally white, so the old fill test would have called both a box -
+# that is the whole point of deciding by the outline instead
+check("bubblr: ...and both are white enough to fool the fill test",
+      _boxes[0]["fill"] > 0.9 and _boxes[1]["fill"] > 0.75)
+
+# the ellipse has to be worth having: as a selection mask it must give the
+# fitter visibly less room than the bounding box, or the text comes out too big
+_bmask = TK.BB.ellipse_mask(160, 160)
+check("bubblr: the balloon's outline covers clearly less than its box",
+      0.5 < _bmask.count(255) / float(160 * 160) < 0.9)
+check("bubblr: ...and the corners of the box are outside it",
+      _bmask[0] == 0 and _bmask[159] == 0
+      and _bmask[159 * 160] == 0 and _bmask[-1] == 0)
+# a detection that is re-run must not keep a stale outline on a box that has
+# become rectangular in the meantime
+_flat = [{"kind": "bubble", "x": 20, "y": 20, "w": 160, "h": 160,
+          "poly": [[0, 0], [1, 1], [2, 2]]}]
+TK.TyperDocker._bp_refine_shapes(_flat, bytes(_page), _PW, _PH)
+check("bubblr: a stale outline is dropped when the shape is a rectangle now",
+      "poly" not in _flat[0] and _flat[0]["shape"] == "rect")
 
 print("\n%d passed, %d failed" % (_pass, _fail))
 sys.exit(1 if _fail else 0)

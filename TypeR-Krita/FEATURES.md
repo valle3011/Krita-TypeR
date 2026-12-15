@@ -2098,6 +2098,352 @@ specific bubble - and Match still caps at the last inserted size, so a page
 stays even.
 
 
+### Getting the size right in a batch
+
+Three changes, each measured before and after against 246 finished
+balloons (see `bench/README.md`). The number below is the letterer's own
+size divided by TypeR's: 1.00 is the same size.
+
+**The room is now measured by where the width is, not only how much.**
+`_sel_shape` reported a width per band, and a width does not say where
+it sits - two rows equally wide but offset share less than either, and a
+rectangle needs the same x in every row it spans. It now reports the
+**x-span** each band offers (the longest run of each of its rows,
+intersected), and `inner_rect` takes `spans=`. The room it claims goes
+from 7 % too wide to exact, and the size from 0.89 to **1.02**.
+
+**Padding has two axes.** `fit_text` took one `pad_frac` and applied it
+to both; a letterer does not work that way. A beginners' guide asks for
+30 px at the sides of a round balloon and 60 px above and below, and 222
+finished balloons here come out at 4.0 % and 7.5 % of the page width -
+the same 1:2. `layout.pad_pair` accepts one number or a pair, every use
+of it takes the pair, and the defaults are the swept ones:
+`PAD_SIDE_DEFAULT = 4`, `PAD_UPDOWN_DEFAULT = 24` - median exactly 1.00,
+49 % of bubbles within 15 %, where 12 % both ways gave 1.03 and 45 %. A
+style saved before the split has one number and gets it on both axes, so
+nothing already saved changes.
+
+**A batch run chooses the size itself.** The card grid has auto size off
+because a rectangle dragged round a balloon says nothing about it - but
+a mark in a batch carries the balloon's own silhouette, which is the
+case the 1.00 was measured for. Setup → *Batch picks the size from the
+balloon*, on by default; an unshaped mark still falls back to Max size
+on its own.
+
+One thing measured and **not** done: wrapping the lines to the
+silhouette as well comes out at 0.76, a third too big. A letterer does
+not fill a balloon to its rim, so letting lines use the full width at
+mid-height fits more text per line and so a bigger font. The shape is
+right for how the text wraps and wrong for how big it is.
+
+### Advanced: a line at a time
+
+Simple mode letters a page in one style, which is the ordinary case.
+**Advanced** widens the same window by one column and lets a line be
+given its own **font** or **preset** - for the page that needs three,
+without putting the controls for it in front of everybody who does not.
+
+The column is built either way and only shown or hidden, so switching
+back and forth costs nothing and the choices survive being hidden:
+somebody who turns it off to look at the page has not thrown their
+three fonts away. A line that has a style of its own is marked in the
+list with a dot, because the list is where you look to see what the
+page will do.
+
+`↓ Give every line this` copies the selected line's style to all of
+them, and `Back to the page's style` takes one line's away.
+
+**The column holds the real panels, on loan.** Not a font list and a
+preset box built to look like them - the actual TextShapR panel and the
+actual style/font panel, taken out of their tabs for as long as the
+column is open and put back afterwards (`_batch_lend_panels` /
+`_batch_return_panels`, which reuse `_move_panel_to_tab` so they land
+where they belong and in the right order). A rebuilt shaper would be a
+second copy of everything that holds the state, and the two would drift
+apart the first time one of them was used.
+
+So the shape cards, the mode buttons, the line-break editor, the font
+search, the presets, the keybind and the colour are all there, because
+they *are* there - one set of controls, lent to whoever needs them.
+
+**Clicking a line moves the docker, not just the list.** The shaper
+fits whatever the docker calls the *current text* into whatever the
+*selection* is - which is how it works everywhere else, and the reason
+it is worth borrowing rather than rebuilding. It also means a click in
+the window's own list moved nothing it could see: the cards went on
+showing the line before. `_batch_show_line(unit, box)` sets the
+docker's current line, selects the balloon that line is paired with, and
+refreshes the shaper, so the cards are for the line **and** the balloon
+the plan is actually going to use.
+
+Selecting that balloon looks exactly like somebody drawing to the mark
+watcher, so what it would have seen is written off as already seen. The
+box is a mark the watcher already knows, so nothing is lost by that.
+
+**They act on the selected line.** The docker reports every font or
+preset change while the column is open (`_batch_watch_style`), and the
+window books it against the line that is selected rather than the page.
+Moving to another line shows that line's own style; moving to one that
+has none shows the page's. Setting a line back to exactly the page's
+style drops its entry again, so "has a style of its own" never means
+"happens to match". Showing a style is not picking one - a flag keeps
+the two apart, or every line you looked at would inherit the last.
+
+Nothing new carries it to the page. The run already had the channel:
+`_bp_style`, one entry per box, applied for the length of one bubble by
+`_bp_apply_row_style` and put back afterwards - which is what the Batch
+tab's own per-row style columns have always used. `insert` now takes
+`(pairs, styles)`, one style per pair in the same order, and simple
+mode sends `{}` for every line.
+
+The panels go back whichever way the window ends: the switch, Close,
+Insert, or the X - `closeEvent` and `done` both pass through the same
+handing-back, because a panel left inside a closed window is a panel
+nobody can reach again.
+
+
+### A wand click on a double balloon
+
+Two balloons joined at a waist are one connected shape, and "one mark,
+one line" cannot see that it is two. The shape can: the join is
+narrower than either lobe. That arithmetic has been in `bubbles.py`
+since the detector was written (`find_waist`, `split_at_necks`, for
+"joined double bubbles") - it had simply never been pointed at a
+selection. `_pieces_of` now runs it on every region a selection yields,
+so one click on a double balloon comes back as two marks, split at the
+waist. `split_necks=False` turns it off, and a single balloon is left
+alone.
+
+### As many outlines as you want
+
+There were exactly two, called `outline` and `outline2`, carried as four
+separate arguments through every insert path. Two is a number somebody
+picked, not a number the problem has: a heavy SFX wants three or four
+rings, a caption wants none.
+
+The shape of it is a **list**, innermost first, and the two old fields
+are its first two entries - so every style, preset and saved page keeps
+working, and `outlines.to_legacy` hands the inner two back to anything
+that still only knows about a pair. `outlines.py` is the arithmetic
+alone, Qt-free and testable: what counts as a ring (a colour and a
+width above zero - a 0 px ring is not a thin ring, it is no ring), and
+the drawing order.
+
+The order is not the list order. Each ring is a copy of the whole text
+stroked at its own width, laid over the one before, so the **widest goes
+down first** or it buries the ones inside it. `draw_order` sorts by
+width, stably, because two rings of the same width have no right answer
+and surprising somebody is worse than either choice.
+
+All four places that draw text now take the list: the vector insert
+(`_build_svg`), the raster insert (`_render_text_raster`), the live
+preview and the TextShapR cards. The ceiling is `MAX_OUTLINES = 16` -
+far past anything lettering needs, and there so a typo in a spin box
+cannot make a file nobody can open.
+
+**In the window, under the tabs rather than as one of them.** The tab in
+front says what the letters are made *of*; the rings sit around them
+whatever that is. Making it a fourth tab would have broken the one rule
+the window has. Each row is a colour, a width and a way to say no, and
+`+ Another outline` starts the new one wider than the widest - starting
+them all the same width makes the first few additions look like nothing
+happened.
+
+The docker keeps only rings three and up (`_extra_rings`); one and two
+are the Style tab's own widgets, which stay the truth for themselves.
+Two copies of one answer is how they drift apart.
+
+
+### What a new installation starts with
+
+Ten tabs on the first morning is the loudest single reason this gets
+called harder to use than the tool it is modelled on. A fresh
+installation now starts with **Type, Style, TextShapR, Fonts and
+Setup**; BubblR, Batch, SFX, Swap and Giongo wait behind their ticks in
+Setup, next to the ones that were already waiting there (balloon tools,
+patterns, kinds of text).
+
+Nothing is removed and nothing is hidden - the ticks are in the same
+place they always were, and each is one click.
+
+Turning a default off is invisible to whoever set it by hand and brutal
+to everybody else: tabs used for months would simply be gone after an
+update, with nothing saying why. So `_keep_old_tab_defaults` runs before
+anything reads those settings, and for an installation that has used
+TypeR before it **writes the old answer out explicitly**, which is what
+that installation would have said if anyone had asked it. A fresh one
+has nothing written and gets the quieter start. `tabDefaultsV3` records
+that the question has been asked, so turning a tab off afterwards sticks.
+
+Which installations count as "has used TypeR before" is the same
+evidence the release notes and the first-run greeting go by
+(`_USED_BEFORE_KEYS`), now behind one `_used_typer_before()` instead of
+the same loop written out twice.
+
+
+### The page run, in front of the page (Ctrl+Alt+B)
+
+Work in progress; the layout is a probe waiting on a sketch. What is
+settled:
+
+**Which page you are on.** `_current_page_label()` reads the script
+cursor, which is where you were last *reading*, not where you are. The
+file name is the only thing the document and the script have in common,
+so `langpair.page_number_from_name` reads it (`page_009.png.kra` → 9,
+`ch90_p05.png` → 5 because a number called a page beats any other,
+`cover.png` → nothing) and `page_label_for_name` looks that number up
+among the script's own page labels.
+
+It needs an offset, and the offset cannot be derived from one file: a
+chapter whose files start at `page_000` and a script whose first page is
+"Page 1" differ by one, a cover that is not in the script shifts it
+again, and nothing in either place says so. `page_offset_guess` takes the
+whole folder and picks the shift that explains the most files, ties going
+to the smallest and 0 winning any tie. The window shows what it decided,
+the dropdown corrects it, and a correction is stored as the shift rather
+than as that one page - a chapter is off by the same amount throughout.
+
+**Marking is the selection you already have.** Draw round a balloon,
+hold Shift, draw round the next: Krita has one selection with several
+parts, and `bubbles.regions_from_mask` has taken such a selection apart
+since the Batch tab was built. What is new is that nothing has to be
+"added" first - the window reads the selection when it is opened or when
+you ask it to.
+
+**Two balloons that touch.** The first thing that went wrong in real use:
+nine balloons marked, seven marks found. Two pairs of balloons touched,
+and a finished selection cannot say otherwise - once both are selected
+they are one blob of pixels, and one line would be set across both. The
+information is not hidden in the mask, it was never in it.
+
+It is in the *making* of the selection, though, so it is watched: every
+400 ms the selection is read, and `bubbles.track_regions` keeps what is
+already known and looks for new ground only outside it. Each stroke is
+therefore its own mark, and marks that have since run together keep
+their own extent. A mark is dropped when less than `ALIVE_FRAC` of it is
+still selected - a single cell would not do, because two marks that
+touch share a sliver and one of those would keep a mark alive after its
+balloon had been deselected.
+
+**A mark outlives the selection that made it.** This was got wrong first,
+and a video of the tool this is modelled on settled it: there, each
+balloon is drawn as its **own** selection - no shift, nothing
+accumulating - and its counter still climbs *2 selections, 4, 5, 8*. It
+remembers each one as the next replaces it. Dropping a mark whose ground
+is no longer selected, which is what `track_regions` did, would have
+thrown away every balloon but the last.
+
+So marks are kept (`keep=True`), deselecting everything does not clear
+them, and `Start over` is the deliberate way to empty the list. Insert
+empties it too, the way that counter disappears when you paste. The
+price is that a marquee drawn by mistake stays as well, so a right-click
+on a mark throws that one away.
+
+That also removes the reason the two-balloon merge happened at all: it
+only arises from shift-adding everything into one selection, which was
+never how this was meant to be worked. One balloon, one selection, next.
+
+**The watching belongs to the docker, not to the window.** It was in the
+window first, and that was wrong in a way the first real test showed in
+one line: the window reported *"nothing seen while you were marking"*,
+because by the time anybody opens a window about the marking, the
+marking is finished. The only moment the difference exists is while the
+selection is being drawn, which is before there is any reason to open
+anything. So `_start_mark_watch` runs from the moment the docker does,
+resets when the open document changes, and pushes to the window if one
+happens to be open. The window reads the marks; it no longer finds them.
+
+The window says which of the two it got - *"3 of them seen while you
+were marking"* against *"nothing seen while you were marking"* - because
+that one line is the difference between a limit and a bug, and without
+it the two look identical from the outside.
+
+The cost was measured before it was built: a page-sized selection
+(1920 × 2756) takes about 0.2 ms to see it has not changed and about
+25 ms to take apart when it has, so the watching is a few per cent of one
+core while somebody is drawing and nothing at all while they are not. It
+can be switched off, and the marks are then whatever one look says.
+
+What watching cannot do is undo one stroke that was drawn across two
+balloons, or recover a selection made before the docker existed. For
+both there is **Split a mark**: switch it on, click the join, and
+`bubbles.split_box` cuts across the mark's longer side - which is the
+way two balloons that merged are almost always stacked. A click outside
+the mark, or so near an edge that one half would be a sliver, does
+nothing. The watcher is told, so its next look does not hand the merged
+mark straight back.
+
+**The detector, doing only what it is better at.** You know which
+balloon you meant; a detector knows where a balloon stops. So *Find the
+balloons* in the window never makes a mark of its own. It may do exactly
+two things:
+
+- `bubbles.split_by_detection` **divides** a mark that holds two
+  detected balloons, cutting at the middle of the gap between them, and
+  each part takes the `kind` of what was found in it - so an SFX caught
+  inside a sloppy marquee stops eating a line of dialogue.
+- `bubbles.unmarked` **points at** a balloon no mark covers. Those are
+  drawn dashed on the page, and a click takes one as a mark. This is the
+  difference between "7 marks but 9 lines", which is true and useless,
+  and two balloons with nothing on them, which is a place.
+
+Both report themselves in the verdict - *"1 mark divided, because two
+balloons were in one"* - rather than happening quietly.
+
+What it is told lives in **Setup → Bubble detection**: the AI folder,
+which detector, which model, the two confidences, tiling. Those settings
+used to be read off the BubblR tab's own widgets, which put the settings
+of a feature inside a tab that is off by default, and left the batch
+window - which has no such widgets - unable to ask for the same thing.
+They are read from where they were always stored (`bpModel`, `bpConf`,
+`bpSfxConf`, `bpTile`, `bpBackend`, `aidir`), both places write them,
+and `_sync_ai_widgets` puts the written answer back into whichever
+controls exist, with signals blocked so one does not set the other off.
+
+**The balloon's own shape, kept.** A magic wand hands over the balloon's
+real silhouette and a bounding box throws it away - the batch then fitted
+the text to an oval drawn round the box, which is a guess about something
+it had been told exactly.
+
+Everything downstream (the fitter, TextShapR's profile, the insert) reads
+the **selection**, never a box. So `bubbles.crop_mask` keeps the
+selection's own bytes with the mark, and `_select_box` writes them back
+when that balloon's turn comes. The existing `shape="ellipse"` →
+`"outline"` path then finds a real profile and follows it, without any of
+it knowing where the shape came from. A plain rectangular marquee has no
+shape to keep, and falls back to the oval exactly as before.
+
+Splitting a mark slices the silhouette with it (`_slice_mask`), because a
+half that lost its shape would be back to the oval - which is the thing
+this was for. The bytes are dropped from the boxes sidecar, which is JSON
+and has no business holding a megabyte of mask.
+
+**Looking before writing.** `bubbles.batch_check` is the list of ways a
+run can be wrong that can be seen without reading the picture. Each is
+reported, never fixed, because the fix is somebody looking at the page
+and a check that silently rearranged things would be the worst of both:
+
+- `count` - as many marks as lines? An off-by-one here puts every line
+  after it in the wrong balloon, which is the worst thing this can do.
+- `overlap` - two marks on one balloon (a marquee drawn twice).
+- `giant` - one mark far bigger than the rest: two balloons that touch,
+  caught as one, which would set a line across both.
+- `tiny` - one far smaller: a slip of the mouse that would eat a line.
+- `done` - a line already typeset, so probably a second run.
+- `empty` - a chosen line with no text.
+
+The numbers are drawn on the page itself, because an order that is wrong
+is obvious there and invisible in a list of coordinates. SFX marks take
+no line, so they take no number either. Nothing new writes to the page:
+Insert fills in the same two fields the Batch tab fills in and hands over
+to the run that already exists, with its confirmation, its per-bubble
+tick and its single undo.
+
+The window is **modeless** on purpose - the marking happens on the canvas
+while it is open, and a modal window would block the very thing it asks
+for.
+
+
 ### Where two SFX letters overlap
 
 Reported as a bug: with some fonts the white outlines "meet and cancel

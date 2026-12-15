@@ -872,7 +872,7 @@ def profile_bands(profile, box_len, k, line_h, pad_frac=0.0, ink_frac=0.62):
         # the box around the bubble: the box already counted the empty
         # corners once, and charging for them twice is why a shaped fit
         # would come out smaller than the oval it replaces
-        inset = (x1 - x0) * max(0.0, pad_frac) / 2.0
+        inset = (x1 - x0) * pad_pair(pad_frac)[0] / 2.0
         x0 += inset
         x1 -= inset
         out.append((x0, x1) if x1 - x0 > 1.0 else None)
@@ -911,7 +911,25 @@ def wrap_outline(words, width_of, space_w, profile, box_len, line_h,
     return None
 
 
-def inner_rect(box_w, box_h, shape="rect", rows=None):
+def pad_pair(pad_frac):
+    """(sideways, up-and-down) out of whatever the caller passed.
+
+    One number means the same on both axes, which is what every caller
+    meant until it turned out that letterers do not work that way: a
+    beginners' guide asks for 30 px at the sides of a round balloon and
+    60 px above and below, and 222 finished balloons from this project
+    come out at 4.0 % and 7.5 % of the page width - the same 1:2. A pair
+    says the two separately.
+    """
+    if isinstance(pad_frac, (tuple, list)):
+        h = float(pad_frac[0]) if pad_frac else 0.0
+        v = float(pad_frac[1]) if len(pad_frac) > 1 else h
+        return max(0.0, h), max(0.0, v)
+    p = max(0.0, float(pad_frac or 0.0))
+    return p, p
+
+
+def inner_rect(box_w, box_h, shape="rect", rows=None, spans=None):
     """The largest rectangle that fits inside the selected shape.
 
     A bounding box is not the room a balloon offers - its corners are
@@ -935,6 +953,29 @@ def inner_rect(box_w, box_h, shape="rect", rows=None):
     """
     box_w = max(0.0, float(box_w))
     box_h = max(0.0, float(box_h))
+    if spans:
+        # Per band, the stretch of x that every row in it offers. This is
+        # what a rectangle needs and what widths alone cannot say: a row's
+        # width does not say WHERE it is, so two equally wide rows that
+        # are offset share less than either. Measured against the true
+        # largest rectangle of 246 balloons, widths alone claim 7 % too
+        # much; this lands on 1.00.
+        n = len(spans)
+        band = box_h / float(n)
+        best_area, best = 0.0, (box_w, box_h)
+        for i in range(n):
+            lo, hi = 0.0, 1.0
+            for j in range(i, n):
+                lo = max(lo, float(spans[j][0]))
+                hi = min(hi, float(spans[j][1]))
+                if hi <= lo:
+                    break
+                w = (hi - lo) * box_w
+                h = (j - i + 1) * band
+                if w * h > best_area:
+                    best_area, best = w * h, (w, h)
+        if best_area > 0:
+            return best
     if not rows:
         if shape == "round":
             return box_w / math.sqrt(2.0), box_h / math.sqrt(2.0)
@@ -996,8 +1037,9 @@ def fit_text(text, measurer, box_w, box_h, max_px, min_px, pad_frac,
         def hyph_fn(wd):
             return hyphenate_word_breaks(wd, lang)
 
-    usable_w = box_w * (1.0 - pad_frac)
-    usable_h = box_h * (1.0 - pad_frac)
+    pad_h, pad_v = pad_pair(pad_frac)
+    usable_w = box_w * (1.0 - pad_h)
+    usable_h = box_h * (1.0 - pad_v)
 
     if shape in ("ellipse", "outline"):
         # \n counts as a space here
@@ -1349,8 +1391,14 @@ _PROFILES = {
 #: the most it can ever cost. Capped deliberately: the old uncapped
 #: `abs(k - 4) ** 1.5` charge could reach 2.8 points and overrule every
 #: aesthetic term at once (a quarter-full block beat a well-filled one).
+#: What a line broken mid-word costs. A last resort in most lettering -
+#: but some projects hyphenate as a matter of course, and then charging
+#: for it pushes their own shapes out of the recommended slot. See
+#: `bench/arrange_bench.py`, which measures that against real pages.
+HYPH_PEN_W = 0.5
+
 _LINE_SPREAD = 1.6
-_LINE_PEN_MAX = 0.55
+_LINE_PEN_MAX = 0.9
 
 #: Past `_LINE_PEN_MAX` the line-count charge bends instead of stopping.
 #: `min(cap, d*d)` meant that in a selection whose proportions ask for
@@ -1362,6 +1410,14 @@ _LINE_PEN_MAX = 0.55
 #: with 786 finished blocks. Above it the charge creeps towards twice
 #: the ceiling, which keeps the order without ever becoming a veto: it
 #: stays small against the ~3 points the shape terms carry.
+#:
+#: The ceiling was 0.55 and is 0.9. Measured against 246 real balloons
+#: (`bench/arrange_bench.py`), the recommended card used to hold 0.9
+#: lines FEWER than the letterer's whenever theirs was in the list but
+#: not first. A bias with a direction is a miscalibration, not a matter
+#: of taste. 0.9 takes that to +0.1 in `balanced`, lifts the 1182-block
+#: benchmark from 45.7 % to 48.3 % first, and is the largest value that
+#: leaves the guard against an over-hyphenated 'tall' block standing.
 _LINE_PEN_KNEE = 4.0
 
 #: Geometry says how many lines of this height the box's proportions
@@ -1385,7 +1441,13 @@ _LINE_PEN_KNEE = 4.0
 #: the value here is 0.5: that box still flatters counts near theirs,
 #: so the more cautious number is the honest one, and it keeps nearly
 #: all of the gain.
-_SENSE_LEAN = 0.5
+#:
+#: It is 0.75 now - the peak that measurement found and did not take.
+#: What settled it was a box that is the real balloon instead of the
+#: letterer's own block, so the circularity the caution was about is
+#: gone: 0.75 beats both 0.5 and 1.0 on the big benchmark (48.4 %
+#: against 45.7 % and 47.0 %).
+_SENSE_LEAN = 0.75
 
 #: What a term that has nothing to judge is worth. A two-line stack has
 #: no step between neighbours to be ragged, and a one-line block has no
@@ -1749,6 +1811,7 @@ def score_arrangement(cand, measurer, usable_w, usable_h, px_ref=None,
     # — a clean N-line block beats a hyphenated N-line block.
     hyph_pen = sum(1 for t in texts[:-1] if t.endswith("-"))
 
+
     # dangling function words: an interior line that ends on a short article/
     # preposition/conjunction reads worse than one that keeps it with its noun.
     stop_pen = 0
@@ -1777,7 +1840,7 @@ def score_arrangement(cand, measurer, usable_w, usable_h, px_ref=None,
             - 0.6 * over
             - 0.5 * punct_only
             - 0.6 * short
-            - 0.5 * hyph_pen
+            - HYPH_PEN_W * hyph_pen
             - 0.3 * stop_pen
             - 0.45 * sentence_pen
             - 0.4 * phrase_pen
@@ -1851,8 +1914,9 @@ def shape_candidates(text, measurer, box_w, box_h, max_px, min_px, pad_frac,
     # `inset` (px per side) leaves room for a fixed-width outline/stroke so
     # outlined text doesn't overflow the bubble — the outline adds the same px
     # margin at any font size, so it's subtracted as a constant, not scaled.
-    usable_w = box_w * (1.0 - pad_frac) - 2.0 * max(0.0, inset)
-    usable_h = box_h * (1.0 - pad_frac) - 2.0 * max(0.0, inset)
+    _ph, _pv = pad_pair(pad_frac)
+    usable_w = box_w * (1.0 - _ph) - 2.0 * max(0.0, inset)
+    usable_h = box_h * (1.0 - _pv) - 2.0 * max(0.0, inset)
     if usable_w <= 0 or usable_h <= 0:
         return []
 
@@ -1960,7 +2024,7 @@ def vertical_start(valign, box_y, box_h, pad_frac, k, line_h, ascent, descent,
     # can never shift the text the wrong way or by an absurd amount
     use_cap = bool(cap and cap > 0 and ascent > 0)
     c = max(0.55 * ascent, min(float(cap), ascent)) if use_cap else ascent
-    pad = box_h * pad_frac / 2.0
+    pad = box_h * pad_pair(pad_frac)[1] / 2.0   # up-and-down
     if valign == "top":
         return box_y + pad + c
     if valign == "bottom":
@@ -2088,7 +2152,7 @@ def horizontal_start(align, box_x, box_w, pad_frac, k, line_h):
     Vertical-rl starts at the right and runs leftwards, so column i sits at
     ``horizontal_start(...) - i * line_h``.
     """
-    pad = box_w * pad_frac / 2.0
+    pad = box_w * pad_pair(pad_frac)[0] / 2.0   # sideways
     block_w = k * line_h
     if align == "left":
         right = box_x + pad + block_w

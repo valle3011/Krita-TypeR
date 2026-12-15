@@ -24,6 +24,37 @@ them later without touching the algorithm.
 
 from collections import deque
 
+# --- pixels from Krita -> one grey byte per pixel ---------------------------
+
+#: colour model -> (bytes per pixel, index of the byte to read) per depth.
+#: Krita hands out BGRA in memory order, so for RGBA the green channel is at
+#: offset 1 (8-bit) - a fine luminance stand-in for black-and-white manga.
+#: At 16 bit every channel is two little-endian bytes, so the HIGH byte of
+#: green sits at offset 3; taking it is a division by 257, which is what an
+#: 8-bit conversion of the same page does as well.
+PIXEL_LAYOUT = {
+    ("RGBA", "U8"): (4, 1),
+    ("RGBA", "U16"): (8, 3),
+    ("GRAYA", "U8"): (2, 0),
+    ("GRAYA", "U16"): (4, 1),
+}
+
+
+def gray_from_pixels(data, model, depth):
+    """One grey byte per pixel from Krita's raw buffer, or None when the
+    document is in a format BubblR cannot read.
+
+    Supported: 8- and 16-bit integer RGBA and grayscale. Floating-point
+    documents (F16/F32) are not: their channels are not bytes to pick out,
+    they would have to be scaled, and manga scans are not in them.
+    """
+    layout = PIXEL_LAYOUT.get((model, depth))
+    if layout is None:
+        return None
+    step, off = layout
+    return data[off::step]
+
+
 # --- named default thresholds ----------------------------------------------
 
 BRIGHT_THRESH = 215      # luminance >= this counts as "white-ish"
@@ -792,10 +823,60 @@ SEL_MIN_REGION_FRAC = 0.0005   # a region must cover this much of the selection
 SEL_MIN_REGION_PX = 9          # ... and never fewer than this many grid cells
 
 
+def crop_mask(mask, width, height, origin, box):
+    """The selection's own bytes inside `box`, one per pixel, or None.
+
+    A magic wand gives the balloon's real silhouette, and a bounding box
+    throws it away. Everything downstream - the fitter, the shape
+    profile - reads the *selection*, so the way to keep that shape is to
+    keep the pixels and put them back when the balloon's turn comes. An
+    ellipse drawn around the box was only ever a stand-in for this.
+    """
+    if not mask or width <= 0 or height <= 0:
+        return None
+    ox, oy = origin
+    x0 = int(box.get("x", 0)) - ox
+    y0 = int(box.get("y", 0)) - oy
+    w = int(box.get("w", 0))
+    h = int(box.get("h", 0))
+    if w <= 0 or h <= 0 or x0 < 0 or y0 < 0:
+        return None
+    if x0 + w > width or y0 + h > height:
+        return None
+    out = bytearray(w * h)
+    for row in range(h):
+        src = (y0 + row) * width + x0
+        out[row * w:(row + 1) * w] = mask[src:src + w]
+    return bytes(out)
+
+
+def _pieces_of(binary, gw, comp, split_necks=True, min_size=4):
+    """One component's bbox, or its lobes when it has a waist.
+
+    A magic wand on a double balloon selects one connected shape, and
+    nothing about "one selection, one line" can see that it is two. The
+    shape can: where two balloons are joined, the join is narrower than
+    either lobe, and that pinch is measurable. The arithmetic for it is
+    the one the detector has used for joined balloons all along
+    (:func:`find_waist`, :func:`split_at_necks`) - it was simply never
+    pointed at a selection.
+
+    Returns a list of (x0, y0, x1, y1) in grid coordinates. One entry
+    when there is no waist, which is the ordinary case.
+    """
+    if not split_necks:
+        return [comp["bbox"]]
+    try:
+        parts = split_at_necks(binary, gw, comp["bbox"], min_size=min_size)
+    except Exception:                               # noqa: BLE001
+        return [comp["bbox"]]
+    return [p["bbox"] for p in parts] or [comp["bbox"]]
+
+
 def regions_from_mask(mask, width, height, origin=(0, 0),
                       max_grid_w=MAX_GRID_W, rect_fill=RECT_FILL_RATIO,
                       min_region_frac=SEL_MIN_REGION_FRAC,
-                      kind="bubble"):
+                      kind="bubble", split_necks=True):
     """One box per disjoint marked region of a selection mask.
 
     Krita has exactly one selection, but it may consist of several unconnected
@@ -830,13 +911,19 @@ def regions_from_mask(mask, width, height, origin=(0, 0),
     floor = max(SEL_MIN_REGION_PX, int(min_region_frac * gw * gh))
     ox, oy = origin
     out = []
+    pieces = []
     for c in comps:
         if c["area"] < floor:
             continue
-        x0, y0, x1, y1 = c["bbox"]
+        pieces.extend(_pieces_of(binary, gw, c, split_necks))
+    for (x0, y0, x1, y1) in pieces:
         area = (x1 - x0 + 1) * (y1 - y0 + 1)
-        fill = c["area"] / float(area) if area else 0.0
-        out.append({
+        on = 0
+        for yy in range(y0, y1 + 1):
+            row = yy * gw
+            on += sum(1 for xx in range(x0, x1 + 1) if binary[row + xx])
+        fill = on / float(area) if area else 0.0
+        box = {
             "x": ox + x0 * stride,
             "y": oy + y0 * stride,
             "w": (x1 - x0 + 1) * stride,
@@ -844,7 +931,287 @@ def regions_from_mask(mask, width, height, origin=(0, 0),
             "kind": kind,
             "shape": shape_from_fill(fill, rect_fill),
             "fill": fill,
-        })
+        }
+        box["mask"] = crop_mask(mask, width, height, origin, box)
+        out.append(box)
+    return out
+
+
+#: how much of a known mark must still be selected for it to count as
+#: still there. A single cell is not enough: marks that touch share a
+#: sliver, and one of those would keep a mark alive after its balloon had
+#: been deselected.
+ALIVE_FRAC = 0.25
+
+
+def track_regions(mask, width, height, origin=(0, 0), known=(),
+                  max_grid_w=MAX_GRID_W, rect_fill=RECT_FILL_RATIO,
+                  min_region_frac=SEL_MIN_REGION_FRAC, kind="bubble",
+                  keep=True, split_necks=True):
+    """Update a list of marks against a selection that is still being drawn.
+
+    :func:`regions_from_mask` reads a finished selection, and a finished
+    selection cannot say how it was made: two balloons that touch are one
+    blob of pixels, and one line would then be set across both. Nothing in
+    the mask can recover that - but watching it grow can. Each time the
+    selection gains ground, whatever is *new* is a new mark, and the marks
+    already known keep their own extent even when the pixels have since
+    run together.
+
+    `known` are the marks so far, in the order they were made. Returns
+    ``(marks, added, dropped)``: the updated list in that same order with
+    the new ones appended, how many were added, and how many were dropped
+    because their ground is no longer selected.
+
+    A new mark is measured only over the ground the known ones do not
+    already claim, so a balloon drawn overlapping an earlier one comes out
+    slightly clipped where they meet. That is the price of keeping them
+    apart at all, and it is paid in the direction that cannot spoil a
+    page: a mark too small sets its line a little smaller.
+    """
+    known = [dict(b) for b in (known or [])]
+    if width <= 0 or height <= 0 or not mask:
+        return [], 0, len(known)
+    grid, gw, gh, stride = downscale(mask, width, height, max_grid_w)
+    if gw == 0 or gh == 0:
+        return [], 0, len(known)
+    binary = bytearray(threshold_mask(grid, 1))
+    ox, oy = origin
+
+    def cells_of(b):
+        """The grid cells a box covers, clipped to the grid."""
+        x0 = max(0, int((b["x"] - ox) // stride))
+        y0 = max(0, int((b["y"] - oy) // stride))
+        x1 = min(gw - 1, int((b["x"] + b["w"] - 1 - ox) // stride))
+        y1 = min(gh - 1, int((b["y"] + b["h"] - 1 - oy) // stride))
+        return x0, y0, x1, y1
+
+    kept = []
+    dropped = 0
+    for b in known:
+        if keep:
+            # A mark outlives the selection that made it. The tool this
+            # is modelled on draws each balloon as its OWN selection -
+            # no shift, no accumulating - and its counter still climbs
+            # 2, 4, 5, 8: it remembers each one as the next replaces it.
+            # Dropping a mark whose ground is no longer selected would
+            # throw away every balloon but the last one.
+            kept.append(b)
+            continue
+        x0, y0, x1, y1 = cells_of(b)
+        cells = max(1, (x1 - x0 + 1) * (y1 - y0 + 1))
+        on = 0
+        for y in range(y0, y1 + 1):
+            row = y * gw
+            on += sum(1 for x in range(x0, x1 + 1) if binary[row + x])
+        # a share of it, not a single cell: two marks that touch share a
+        # sliver, and one cell of a neighbour would keep a mark alive
+        # after the balloon it stood for had been deselected
+        if on >= ALIVE_FRAC * cells:
+            kept.append(b)
+        else:                       # its ground was deselected
+            dropped += 1
+    # blank out what is already claimed, so only genuinely new ground is
+    # left to find components in
+    for b in kept:
+        x0, y0, x1, y1 = cells_of(b)
+        for y in range(y0, y1 + 1):
+            row = y * gw
+            for x in range(x0, x1 + 1):
+                binary[row + x] = 0
+    comps = find_components(bytes(binary), gw, gh)
+    floor = max(SEL_MIN_REGION_PX, int(min_region_frac * gw * gh))
+    fresh = []
+    pieces = []
+    for c in comps:
+        if c["area"] < floor:
+            continue
+        pieces.extend(_pieces_of(bytes(binary), gw, c, split_necks))
+    for (x0, y0, x1, y1) in pieces:
+        area = (x1 - x0 + 1) * (y1 - y0 + 1)
+        on = 0
+        for yy in range(y0, y1 + 1):
+            row = yy * gw
+            on += sum(1 for xx in range(x0, x1 + 1) if binary[row + xx])
+        fill = on / float(area) if area else 0.0
+        box = {
+            "x": ox + x0 * stride,
+            "y": oy + y0 * stride,
+            "w": (x1 - x0 + 1) * stride,
+            "h": (y1 - y0 + 1) * stride,
+            "kind": kind,
+            "shape": shape_from_fill(fill, rect_fill),
+            "fill": fill,
+        }
+        box["mask"] = crop_mask(mask, width, height, origin, box)
+        fresh.append(box)
+    # several at once (the first look at a finished selection) are put in
+    # reading order; one at a time simply follows the one before
+    if len(fresh) > 1:
+        fresh = reading_order(fresh)
+    return kept + fresh, len(fresh), dropped
+
+
+#: a half this small is a slip rather than a balloon, as a share of the
+#: mark being split
+SPLIT_MIN_FRAC = 0.15
+
+
+def split_box(box, at_x=None, at_y=None, min_frac=SPLIT_MIN_FRAC):
+    """Cut one mark in two at a point inside it. Returns the two halves.
+
+    For when two balloons ended up as one mark and no amount of looking
+    at the finished selection can separate them - the person can see
+    where the join is, so they point at it. The cut runs across the
+    mark's longer side, which is what two balloons that merged are
+    almost always stacked along.
+
+    Returns ``[box]`` unchanged when the point is outside, or so near an
+    edge that one half would be a sliver.
+    """
+    x, y = int(box.get("x", 0)), int(box.get("y", 0))
+    w, h = int(box.get("w", 0)), int(box.get("h", 0))
+    if w <= 1 or h <= 1:
+        return [dict(box)]
+    tall = h >= w
+    if tall:
+        if at_y is None or not (y < at_y < y + h):
+            return [dict(box)]
+        cut = int(at_y) - y
+        if cut < min_frac * h or cut > (1 - min_frac) * h:
+            return [dict(box)]
+        a, b = dict(box), dict(box)
+        a["h"] = cut
+        b["y"], b["h"] = y + cut, h - cut
+    else:
+        if at_x is None or not (x < at_x < x + w):
+            return [dict(box)]
+        cut = int(at_x) - x
+        if cut < min_frac * w or cut > (1 - min_frac) * w:
+            return [dict(box)]
+        a, b = dict(box), dict(box)
+        a["w"] = cut
+        b["x"], b["w"] = x + cut, w - cut
+    for part in (a, b):
+        part.pop("fill", None)      # it is no longer the measured one
+    _slice_mask(box, (a, b), tall, cut)
+    return [a, b]
+
+
+def _slice_mask(parent, parts, tall, *cuts):
+    """Hand each part of a split mark the piece of silhouette it stands on.
+
+    The shape is the point of keeping the mask at all; a half that lost
+    it would fall back to an oval drawn round it, which is what this was
+    meant to stop.
+    """
+    mask = parent.get("mask")
+    w, h = int(parent.get("w", 0)), int(parent.get("h", 0))
+    if not mask or len(mask) < w * h:
+        for part in parts:
+            part.pop("mask", None)
+        return
+    edges = [0] + list(cuts) + [h if tall else w]
+    for part, lo, hi in zip(parts, edges, edges[1:]):
+        if hi <= lo:
+            part.pop("mask", None)
+            continue
+        if tall:
+            part["mask"] = mask[lo * w:hi * w]
+        else:
+            part["mask"] = b"".join(
+                mask[row * w + lo:row * w + hi] for row in range(h))
+
+
+#: how much of a detected balloon has to lie inside a mark before the two
+#: are talking about the same balloon
+COVER_FRAC = 0.5
+
+
+def _covered_by(inner, outer):
+    """Share of `inner`'s area that lies inside `outer`, 0.0-1.0."""
+    ix = (min(inner["x"] + inner["w"], outer["x"] + outer["w"])
+          - max(inner["x"], outer["x"]))
+    iy = (min(inner["y"] + inner["h"], outer["y"] + outer["h"])
+          - max(inner["y"], outer["y"]))
+    if ix <= 0 or iy <= 0:
+        return 0.0
+    area = _area(inner)
+    return (ix * iy) / float(area) if area else 0.0
+
+
+def split_by_detection(mark, detected, min_cover=COVER_FRAC,
+                       min_frac=SPLIT_MIN_FRAC):
+    """Cut a mark that holds two or more detected balloons, at their gaps.
+
+    You know which balloon you meant; a detector knows where a balloon
+    stops. That is the whole division of labour here - the mark decides
+    *that* there is something to place, the detection decides *where it
+    ends*. So this only ever **divides** a mark: it never moves one,
+    never grows one, and never invents one.
+
+    Returns the parts in reading-axis order (one part, unchanged, when
+    there is nothing to divide). Each part takes the `kind` of the
+    detected box it came from, so an SFX caught inside a sloppy marquee
+    stops eating a line of dialogue.
+    """
+    inside = [d for d in (detected or [])
+              if _covered_by(d, mark) >= min_cover]
+    if len(inside) < 2:
+        return [dict(mark)]
+    x, y = int(mark.get("x", 0)), int(mark.get("y", 0))
+    w, h = int(mark.get("w", 0)), int(mark.get("h", 0))
+    tall = h >= w
+    span, origin = (h, y) if tall else (w, x)
+    inside.sort(key=lambda b: (b["y"] + b["h"] / 2.0) if tall
+                else (b["x"] + b["w"] / 2.0))
+    cuts = []
+    for a, b in zip(inside, inside[1:]):
+        if tall:
+            lo, hi = a["y"] + a["h"], b["y"]
+        else:
+            lo, hi = a["x"] + a["w"], b["x"]
+        # min/max rather than lo<hi: detected boxes may overlap, and the
+        # middle of their overlap is still the best guess at the join
+        cut = int((min(lo, hi) + max(lo, hi)) / 2.0)
+        if origin + min_frac * span < cut < origin + (1 - min_frac) * span:
+            cuts.append(cut)
+    cuts = sorted(set(cuts))
+    if not cuts:
+        return [dict(mark)]
+    parts = []
+    edges = [origin] + cuts + [origin + span]
+    for n, (lo, hi) in enumerate(zip(edges, edges[1:])):
+        if hi - lo < 1:
+            continue
+        part = dict(mark)
+        part.pop("fill", None)          # no longer the measured one
+        if tall:
+            part["y"], part["h"] = lo, hi - lo
+        else:
+            part["x"], part["w"] = lo, hi - lo
+        if n < len(inside):             # take the kind of what is in it
+            part["kind"] = inside[n].get("kind", part.get("kind", "bubble"))
+        parts.append(part)
+    if len(parts) < 2:
+        return [dict(mark)]
+    # the cuts are in document coordinates; the mask is the mark's own
+    _slice_mask(mark, parts, tall, *[c - origin for c in cuts])
+    return parts
+
+
+def unmarked(detected, marks, min_cover=COVER_FRAC):
+    """Detected balloons that no mark covers.
+
+    This is what turns "7 marks but 9 lines" - true, and useless - into
+    two balloons drawn on the page with nothing on them. A count says
+    that something is wrong; this says where.
+    """
+    out = []
+    for d in (detected or []):
+        if max([_covered_by(d, m) for m in (marks or [])] or [0.0]) \
+                < min_cover:
+            out.append(dict(d))
     return out
 
 
@@ -923,6 +1290,97 @@ def batch_pairs(assign, unit_count, skip_units=()):
     return pairs
 
 
+#: a region this much bigger than the typical one probably caught two
+#: balloons that touch; this much smaller is probably a slip of the mouse
+GIANT_FACTOR = 4.0
+TINY_FACTOR = 0.12
+#: two regions sharing this much of the smaller one's area are the same
+#: balloon selected twice
+OVERLAP_FRAC = 0.30
+
+
+def _area(b):
+    return max(0, int(b.get("w", 0))) * max(0, int(b.get("h", 0)))
+
+
+def _overlap_frac(a, b):
+    ix = min(a["x"] + a["w"], b["x"] + b["w"]) - max(a["x"], b["x"])
+    iy = min(a["y"] + a["h"], b["y"] + b["h"]) - max(a["y"], b["y"])
+    if ix <= 0 or iy <= 0:
+        return 0.0
+    smaller = min(_area(a), _area(b))
+    return (ix * iy) / float(smaller) if smaller else 0.0
+
+
+def batch_check(boxes, units, texts=None, done_units=(),
+                skip_kinds=("sfx",)):
+    """Look at a proposed batch before anything is written to the page.
+
+    A batch run types a whole page unattended, so every way it can be
+    wrong is a way to spoil a page quietly. This is the list of the ones
+    that can be seen without reading the picture, each reported rather
+    than fixed: the fix is somebody looking at the page, and a check that
+    silently rearranged things would be the worst of both.
+
+    `boxes` are the marked regions in the order they will be filled,
+    `units` the chosen line indices in the order they will be placed,
+    `texts` their text (for the empty-line check), `done_units` the lines
+    already typeset.
+
+    Returns a dict with `pairs` (what would be placed), `boxes`, `lines`,
+    `problems` - a list of (code, detail) - and `safe`, which is True only
+    when there is nothing to report. The codes:
+
+    ``count``    as many regions as lines? An off-by-one here shifts every
+                 line after it into the wrong balloon, which is the single
+                 worst thing this can do.
+    ``empty``    a chosen line with no text would make an empty layer.
+    ``done``     a line already marked typeset - usually a second run over
+                 a page that is already finished.
+    ``overlap``  two regions covering the same balloon: one marquee drawn
+                 twice, or a stray speck on top of a bubble.
+    ``giant``    one region far bigger than the rest - two balloons that
+                 touch, caught as one, which would set a line across both.
+    ``tiny``     one far smaller: a slip of the mouse that will eat a line.
+    """
+    boxes = list(boxes or [])
+    chosen = [u for u in (units or []) if u is not None and u >= 0]
+    assign, leftover = assign_chosen(boxes, chosen, skip_kinds=skip_kinds)
+    pairs = [(i, u) for i, u in enumerate(assign) if u >= 0]
+    takers = sum(1 for b in boxes
+                 if not ((b.get("kind") in skip_kinds) or b.get("skip")))
+    problems = []
+    if takers != len(chosen):
+        problems.append(("count", {"boxes": takers, "lines": len(chosen),
+                                   "leftover": leftover}))
+    if texts is not None:
+        blank = [u for u in chosen
+                 if not str(texts.get(u, "") if hasattr(texts, "get")
+                            else "").strip()]
+        if blank:
+            problems.append(("empty", {"units": blank}))
+    already = [u for u in chosen if u in set(done_units or ())]
+    if already:
+        problems.append(("done", {"units": already}))
+    pairs_i = [i for i, _u in pairs]
+    for n, i in enumerate(pairs_i):
+        for j in pairs_i[n + 1:]:
+            if _overlap_frac(boxes[i], boxes[j]) >= OVERLAP_FRAC:
+                problems.append(("overlap", {"boxes": [i, j]}))
+    areas = sorted(_area(boxes[i]) for i in pairs_i)
+    if len(areas) >= 3:
+        mid = areas[len(areas) // 2] or 1
+        giant = [i for i in pairs_i if _area(boxes[i]) > GIANT_FACTOR * mid]
+        tiny = [i for i in pairs_i if _area(boxes[i]) < TINY_FACTOR * mid]
+        if giant:
+            problems.append(("giant", {"boxes": giant}))
+        if tiny:
+            problems.append(("tiny", {"boxes": tiny}))
+    return {"pairs": pairs, "boxes": takers, "lines": len(chosen),
+            "assign": assign, "problems": problems,
+            "safe": not problems}
+
+
 def shape_from_fill(fill, rect_fill=RECT_FILL_RATIO):
     """Classify a marked region as "rect" or "round" from its fill ratio
     (marked pixels / bounding-box area). A rectangle fills ~1.0 of its
@@ -950,6 +1408,144 @@ def ellipse_mask(w, h):
         for px in range(w):
             nx = (px + 0.5 - rx) / rx
             if nx * nx + ny2 <= 1.0:
+                data[base + px] = 255
+    return bytes(data)
+
+
+def grow_to_blob(gray, w, h, box, thresh=BRIGHT_THRESH, limit=0.6,
+                 lines=7, others=()):
+    """Grow `box` = (x, y, bw, bh) outwards to the balloon's own outline.
+
+    The detector learned boxes around the WRITING, so on a cleaned page the
+    box is a good deal smaller than the balloon that held it. Shape and size
+    should be measured against the balloon, not against where the text used
+    to be.
+
+    Each side is pushed out on its own: `lines` evenly spread scan lines walk
+    outwards from that edge and stop at the first pixel darker than `thresh`
+    - the balloon's outline. The side moves by the MEDIAN of those distances,
+    so a single line slipping through the tail or a gap in the outline cannot
+    drag the whole side with it; flooding the white area instead does exactly
+    that, and swallowed up to 2.6x the box on a real page. No side moves by
+    more than `limit` of the box's own width or height, nor into another
+    box from `others` - the detector's own list, which is how two
+    balloons stacked in a panel keep apart.
+
+    Returns (x, y, bw, bh) as ints, never smaller than it was given.
+    """
+    x0, y0, bw, bh = (int(box[0]), int(box[1]), int(box[2]), int(box[3]))
+    if bw < 6 or bh < 6 or w <= 0 or h <= 0:
+        return x0, y0, bw, bh
+    x1, y1 = x0 + bw, y0 + bh
+
+    def reach(fixed_lo, fixed_hi, start, step, vertical, cap):
+        """How far this side can move, as the median over `lines` walks."""
+        out = []
+        span = fixed_hi - fixed_lo
+        if span <= 0 or cap <= 0:
+            return 0
+        for k in range(lines):
+            at = fixed_lo + int(span * (k + 0.5) / lines)
+            if vertical:                       # walking up/down at x = at
+                if not (0 <= at < w):
+                    continue
+            else:                              # walking left/right at y = at
+                if not (0 <= at < h):
+                    continue
+            d = 0
+            pos = start
+            while d < cap:
+                pos += step
+                if vertical:
+                    if not (0 <= pos < h):
+                        break
+                    px = gray[pos * w + at]
+                else:
+                    if not (0 <= pos < w):
+                        break
+                    px = gray[at * w + pos]
+                if px < thresh:
+                    break
+                d += 1
+            out.append(d)
+        if not out:
+            return 0
+        out.sort()
+        return out[len(out) // 2]
+
+    cap_x = int(bw * limit)
+    cap_y = int(bh * limit)
+    # ...and never into a balloon the detector already found: two bubbles
+    # stacked in one panel have white between them, which a side otherwise
+    # walks straight through into its neighbour.
+    for o in others or ():
+        ox0, oy0 = int(o[0]), int(o[1])
+        ox1, oy1 = ox0 + int(o[2]), oy0 + int(o[3])
+        if ox0 == x0 and oy0 == y0 and ox1 == x1 and oy1 == y1:
+            continue                           # that is this box
+        if ox1 > x0 and ox0 < x1:              # overlaps us horizontally
+            if oy1 <= y0:
+                cap_y = min(cap_y, max(0, y0 - oy1))
+            elif oy0 >= y1:
+                cap_y = min(cap_y, max(0, oy0 - y1))
+            else:
+                cap_y = 0                      # already overlapping: stay put
+        if oy1 > y0 and oy0 < y1:              # overlaps us vertically
+            if ox1 <= x0:
+                cap_x = min(cap_x, max(0, x0 - ox1))
+            elif ox0 >= x1:
+                cap_x = min(cap_x, max(0, ox0 - x1))
+            else:
+                cap_x = 0
+    up = reach(x0, x1, y0, -1, True, cap_y)
+    down = reach(x0, x1, y1 - 1, 1, True, cap_y)
+    left = reach(y0, y1, x0, -1, False, cap_x)
+    right = reach(y0, y1, x1 - 1, 1, False, cap_x)
+    nx0 = max(0, x0 - left)
+    ny0 = max(0, y0 - up)
+    nx1 = min(w, x1 + right)
+    ny1 = min(h, y1 + down)
+    if nx1 - nx0 < bw or ny1 - ny0 < bh:       # never shrink
+        return x0, y0, bw, bh
+    return nx0, ny0, nx1 - nx0, ny1 - ny0
+
+
+def mask_from_poly(poly, x0, y0, w, h):
+    """Row-major selection mask (bytes, w*h) for `poly`, a closed polygon in
+    full-page coordinates, cropped to the box at (x0, y0) of size w x h.
+
+    contour_in_box() traces the real outline of a balloon - jagged shout
+    balloons and cut-off ovals included - and an ellipse is only a stand-in
+    for it. Everything downstream reads the selection, so this is what lets
+    the fitter size the text to the balloon instead of to a shape that merely
+    resembles it. Returns b"" when the polygon is unusable, so the caller can
+    fall back to the ellipse.
+
+    Even-odd scanline fill, sampling each row through its middle.
+    """
+    w, h = int(w), int(h)
+    if w <= 0 or h <= 0 or not poly or len(poly) < 3:
+        return b""
+    pts = [(float(px) - x0, float(py) - y0) for px, py in poly]
+    data = bytearray(w * h)
+    n = len(pts)
+    for py in range(h):
+        yc = py + 0.5
+        xs = []
+        for i in range(n):
+            ax, ay = pts[i]
+            bx, by = pts[(i + 1) % n]
+            if (ay > yc) == (by > yc):      # edge does not cross this row
+                continue
+            xs.append(ax + (yc - ay) * (bx - ax) / (by - ay))
+        if not xs:
+            continue
+        xs.sort()
+        base = py * w
+        for i in range(0, len(xs) - 1, 2):
+            lo = max(0, int(xs[i] + 0.5))
+            hi = min(w, int(xs[i + 1] + 0.5))
+            for px in range(lo, hi):
                 data[base + px] = 255
     return bytes(data)
 

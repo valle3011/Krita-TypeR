@@ -337,6 +337,40 @@ _pp2, _ppg2, _ = LP.pair_lines_paged(_plain)
 check("plain JA/EN script still language-paired",
       [LP.unit_text(p) for p in _pp2] == ["Hello", "Thanks"])
 
+# --- which page the open image is ------------------------------------------
+# The script knows its pages; the document knew nothing, so "this page's
+# lines" meant "the page the cursor happens to be on". The file name is the
+# only thing the two have in common.
+check("a page number is read out of the file name",
+      [LP.page_number_from_name(n) for n in
+       ("page_009.png.kra", "page_000.kra", "p12.jpg", "0012.png",
+        "G:/Ch. 90/TS/page_003.kra", r"G:\Ch. 90\TS\page_003.kra")]
+      == [9, 0, 12, 12, 3, 3])
+check("...the number called a page wins over any other in the name",
+      LP.page_number_from_name("ch90_p05.png") == 5)
+check("...Krita's stacked and backup names are still that page",
+      LP.page_number_from_name("page_009.png.kra~") == 9)
+check("a name with no number is no page",
+      LP.page_number_from_name("cover.png") is None
+      and LP.page_number_from_name("") is None)
+_labs = ["1", "2", "3", "4-5", "6"]
+check("the file is looked up among the script's pages by number",
+      LP.page_label_for_name("page_003.kra", _labs, 0) == "3"
+      and LP.page_label_for_name("page_003.kra", _labs, 1) == "4-5")
+check("...and a file the script has no page for says so",
+      LP.page_label_for_name("page_009.kra", _labs, 0) == ""
+      and LP.page_label_for_name("cover.png", _labs, 0) == "")
+# files counted from zero against a script counting from one: off by one,
+# and nothing in a single name says so - it is read off the whole set
+check("the offset is guessed from the set of names, not from one",
+      LP.page_offset_guess(["page_%03d.kra" % i for i in range(6)], _labs) == 1
+      and LP.page_offset_guess(["page_%03d.kra" % i for i in range(1, 7)],
+                               _labs) == 0)
+check("...and with nothing to go on it shifts nothing",
+      LP.page_offset_guess([], _labs) == 0
+      and LP.page_offset_guess(["cover.png"], _labs) == 0
+      and LP.page_offset_guess(["page_001.kra"], []) == 0)
+
 
 # --- TextShapR helpers (layout.py) ------------------------------------------
 # A fake monospace measurer: every character is 0.5*px wide, lines 1.2*px tall.
@@ -1062,6 +1096,158 @@ def _bx(x, y, w=60, h=40, tag=""):
     return {"x": x, "y": y, "w": w, "h": h, "tag": tag}
 
 
+# --- the grey values out of Krita's buffer, at 8 and at 16 bit --------------
+# Krita hands out BGRA in memory order. Two pixels, green 0x20 and 0xC8, so a
+# wrong offset picks up blue or red instead and the test notices.
+_PX_U8 = bytes([0x11, 0x20, 0x33, 0xFF,
+                0x44, 0xC8, 0x66, 0xFF])
+# the same two pixels at 16 bit: every channel two bytes, low first, and
+# v * 257 - so the high byte is the 8-bit value again
+_PX_U16 = bytes([0x11, 0x11, 0x20, 0x20, 0x33, 0x33, 0xFF, 0xFF,
+                 0x44, 0x44, 0xC8, 0xC8, 0x66, 0x66, 0xFF, 0xFF])
+_GRAY_U8 = bytes([0x55, 0xAA])                      # grayscale: value, alpha
+_GRAY_U16 = bytes([0x55, 0x55, 0xAA, 0xAA, 0x40, 0x40, 0xFF, 0xFF])
+
+# --- growing a detection box out to the balloon ----------------------------
+# The detector learned boxes around the WRITING. On a cleaned page the balloon
+# is bigger than that, and measuring the shape or the size inside the small box
+# measures the wrong thing.
+_GW, _GH = 200, 200
+_gpage = bytearray(b"\x10" * (_GW * _GH))          # dark everywhere
+
+
+def _white_rect(x0, y0, x1, y1):
+    for _y in range(y0, y1):
+        for _x in range(x0, x1):
+            _gpage[_y * _GW + _x] = 255
+
+
+_white_rect(40, 40, 160, 160)                      # the "balloon": 120x120
+_tight = (70, 70, 60, 60)                          # a box around the "text"
+_grown = BB.grow_to_blob(bytes(_gpage), _GW, _GH, _tight)
+check("grow: the box reaches the balloon's edge",
+      abs(_grown[0] - 40) <= 3 and abs(_grown[1] - 40) <= 3
+      and abs(_grown[2] - 120) <= 6 and abs(_grown[3] - 120) <= 6)
+check("grow: it never comes back smaller than it went in",
+      _grown[2] >= _tight[2] and _grown[3] >= _tight[3])
+# the cap: with limit 0 nothing may move
+check("grow: a limit of zero leaves the box alone",
+      BB.grow_to_blob(bytes(_gpage), _GW, _GH, _tight, limit=0.0) == _tight)
+# white that runs off to the page edge must not drag the box with it
+_open_page = bytearray(b"\xff" * (_GW * _GH))      # white everywhere
+_open = BB.grow_to_blob(bytes(_open_page), _GW, _GH, _tight, limit=0.5)
+check("grow: on an all-white page it stops at its own limit, not at the page",
+      _open[2] <= _tight[2] * 2.1 and _open[3] <= _tight[3] * 2.1)
+# a neighbouring balloon is a wall: two boxes stacked with white between them
+_stack = bytearray(b"\x10" * (_GW * _GH))
+for _y in range(20, 95):
+    for _x in range(60, 140):
+        _stack[_y * _GW + _x] = 255                # upper balloon
+for _y in range(105, 180):
+    for _x in range(60, 140):
+        _stack[_y * _GW + _x] = 255                # lower balloon
+for _y in range(95, 105):
+    for _x in range(60, 140):
+        _stack[_y * _GW + _x] = 255                # white gap between them
+# the upper box is tall enough that its own limit would carry it past the
+# lower balloon - so the fence, not the limit, is what stops it
+_upper = (80, 50, 40, 60)
+_lower = (80, 120, 40, 50)
+_up_grown = BB.grow_to_blob(bytes(_stack), _GW, _GH, _upper,
+                            others=[_upper, _lower])
+check("grow: a box stops before the balloon below it",
+      _up_grown[1] + _up_grown[3] <= _lower[1])
+_up_free = BB.grow_to_blob(bytes(_stack), _GW, _GH, _upper)
+check("grow: ...and without that list it really would walk into it",
+      _up_free[1] + _up_free[3] > _lower[1])
+check("grow: a box is not fenced off by itself",
+      BB.grow_to_blob(bytes(_gpage), _GW, _GH, _tight, others=[_tight])
+      == _grown)
+# too small to say anything about
+check("grow: a tiny box is handed back untouched",
+      BB.grow_to_blob(bytes(_gpage), _GW, _GH, (10, 10, 4, 4)) == (10, 10, 4, 4))
+
+# --- the traced outline as a selection mask --------------------------------
+# contour_in_box() follows the real edge of a balloon; mask_from_poly() is
+# what makes the fitter see it, instead of an oval that merely resembles it.
+_SQ = [[10, 10], [30, 10], [30, 30], [10, 30]]          # page coords
+_sq_mask = BB.mask_from_poly(_SQ, 10, 10, 20, 20)
+check("outline: a square polygon fills its whole box",
+      len(_sq_mask) == 400 and _sq_mask.count(255) == 400)
+_sq_off = BB.mask_from_poly(_SQ, 5, 5, 30, 30)           # box bigger than poly
+check("outline: the mask is placed box-relative, not page-relative",
+      _sq_off[5 * 30 + 5] == 255 and _sq_off[0] == 0
+      and _sq_off.count(255) == 400)
+# a diamond: half the area of its box, corners empty, middle full
+_DIA = [[0, 10], [10, 0], [20, 10], [10, 20]]
+_dia = BB.mask_from_poly(_DIA, 0, 0, 20, 20)
+check("outline: a diamond leaves the corners out",
+      _dia[0] == 0 and _dia[19] == 0 and _dia[10 * 20 + 10] == 255)
+check("outline: ...and covers about half of its box",
+      0.4 < _dia.count(255) / 400.0 < 0.6)
+# an ellipse traced as a polygon has to land near the ellipse itself
+import math as _math                                     # noqa: E402
+_ELL = [[int(60 + 50 * _math.cos(_i * _math.pi / 24)),
+         int(40 + 30 * _math.sin(_i * _math.pi / 24))] for _i in range(48)]
+_ell_poly = BB.mask_from_poly(_ELL, 10, 10, 100, 60)
+_ell_true = BB.ellipse_mask(100, 60)
+_agree = sum(1 for _a, _b in zip(_ell_poly, _ell_true) if (_a > 0) == (_b > 0))
+check("outline: a traced ellipse agrees with the drawn one",
+      _agree / float(len(_ell_true)) > 0.95)
+# the caller must be able to tell "no usable outline" apart from an empty one
+check("outline: too few points gives nothing back, not a blank mask",
+      BB.mask_from_poly([[0, 0], [5, 5]], 0, 0, 10, 10) == b""
+      and BB.mask_from_poly(None, 0, 0, 10, 10) == b"")
+check("outline: a zero-sized box gives nothing back",
+      BB.mask_from_poly(_SQ, 10, 10, 0, 20) == b"")
+# a selection mask is 0 or 255, nothing in between - Krita reads it as alpha
+check("outline: the mask is only ever 0 or 255",
+      set(_dia) <= {0, 255})
+# and the shape it describes is the one the size measurement was built on:
+# the largest rectangle inside a diamond is smaller than its bounding box
+check("outline: the shape actually changes what room the fitter sees",
+      _dia.count(255) < 400)
+
+check("pixels: 8-bit RGBA gives the green channel",
+      BB.gray_from_pixels(_PX_U8, "RGBA", "U8") == bytes([0x20, 0xC8]))
+check("pixels: 16-bit RGBA gives the same greys as 8-bit would",
+      BB.gray_from_pixels(_PX_U16, "RGBA", "U16")
+      == BB.gray_from_pixels(_PX_U8, "RGBA", "U8"))
+check("pixels: 8-bit grayscale takes the value, not the alpha",
+      BB.gray_from_pixels(_GRAY_U8, "GRAYA", "U8") == bytes([0x55]))
+check("pixels: 16-bit grayscale likewise",
+      BB.gray_from_pixels(_GRAY_U16, "GRAYA", "U16") == bytes([0x55, 0x40]))
+check("pixels: one byte out per pixel, whatever the depth",
+      len(BB.gray_from_pixels(_PX_U16, "RGBA", "U16")) == 2)
+# float documents are still turned away - their channels are not bytes to
+# pick out, and no manga scan is in them
+check("pixels: a floating-point document is refused, not guessed at",
+      BB.gray_from_pixels(_PX_U16, "RGBA", "F32") is None
+      and BB.gray_from_pixels(_PX_U16, "RGBA", "F16") is None)
+check("pixels: an unknown colour model is refused too",
+      BB.gray_from_pixels(_PX_U8, "CMYKA", "U8") is None)
+check("pixels: the layouts the docker asks about are the ones listed",
+      set(BB.PIXEL_LAYOUT) == {("RGBA", "U8"), ("RGBA", "U16"),
+                               ("GRAYA", "U8"), ("GRAYA", "U16")})
+# a 16-bit page must detect the same bubbles as the 8-bit one: the bytes that
+# come out are identical, so the whole pipeline downstream cannot tell them
+# apart. Build one small page both ways and compare the boxes.
+_W, _H = 120, 90
+_rows8, _rows16 = bytearray(), bytearray()
+for _y in range(_H):
+    for _x in range(_W):
+        _v = 255 if (20 <= _x < 100 and 15 <= _y < 75) else 0
+        _rows8 += bytes((0, _v, 0, 255))
+        _rows16 += bytes((0, 0, _v, _v, 0, 0, 255, 255))
+_g8 = BB.gray_from_pixels(bytes(_rows8), "RGBA", "U8")
+_g16 = BB.gray_from_pixels(bytes(_rows16), "RGBA", "U16")
+check("pixels: 16-bit and 8-bit give the same page, byte for byte",
+      _g8 == _g16)
+check("pixels: ...so the detector finds the same bubbles in both",
+      BB.detect_bubbles(_g8, _W, _H, require_text=False)
+      == BB.detect_bubbles(_g16, _W, _H, require_text=False))
+
+
 check("reading order RTL",
       [b["tag"] for b in BB.reading_order(
           [_bx(10, 100, tag="L"), _bx(300, 110, tag="R")], rtl=True)]
@@ -1161,6 +1347,335 @@ check("an elliptical marquee is classified round",
       len(_ell) == 1 and _ell[0]["shape"] == "round")
 check("the ellipse still reports its full bounding box",
       (_ell[0]["w"], _ell[0]["h"]) == (120, 90))
+
+# --- the balloon's own shape, kept ------------------------------------------
+# A magic wand gives the real silhouette and a bounding box throws it away.
+# Everything downstream reads the SELECTION, so keeping the pixels is what
+# lets the fitter see the balloon instead of an oval drawn around it.
+_dia = bytearray(200 * 200)                     # a diamond: nothing like
+for _y in range(200):                           # its own bounding box
+    _half = min(_y, 199 - _y)
+    for _x in range(100 - _half, 100 + _half + 1):
+        _dia[_y * 200 + _x] = 255
+_dia = bytes(_dia)
+_dr = BB.regions_from_mask(_dia, 200, 200)
+check("a marked region carries its own silhouette",
+      len(_dr) == 1 and _dr[0]["mask"] is not None
+      and len(_dr[0]["mask"]) == _dr[0]["w"] * _dr[0]["h"])
+check("...and it is the shape, not the box: a diamond fills half of it",
+      abs(sum(1 for _b in _dr[0]["mask"] if _b)
+          / float(len(_dr[0]["mask"])) - 0.5) < 0.02)
+_half_a, _half_b = BB.split_box(_dr[0], at_y=100)
+check("splitting a mark slices the silhouette with it",
+      len(_half_a["mask"]) == _half_a["w"] * _half_a["h"]
+      and len(_half_b["mask"]) == _half_b["w"] * _half_b["h"])
+check("...and a mark that never had one does not grow one",
+      BB.split_box({"x": 0, "y": 0, "w": 80, "h": 200},
+                   at_y=100)[0].get("mask") is None)
+
+
+# --- looking at a batch before it writes a page -----------------------------
+# A run types a whole page unattended, so every way it can be wrong is a way
+# to spoil a page quietly. These are the ones visible without reading the
+# picture; each is reported, never fixed, because the fix is somebody looking.
+def _bx(x, y, w, h, **kw):
+    d = {"x": x, "y": y, "w": w, "h": h, "kind": "bubble"}
+    d.update(kw)
+    return d
+
+
+_three = [_bx(0, 0, 100, 100), _bx(200, 0, 100, 100), _bx(400, 0, 100, 100)]
+_ok = BB.batch_check(_three, [0, 1, 2], texts={0: "a", 1: "b", 2: "c"})
+check("a batch with a line per region and nothing odd is safe",
+      _ok["safe"] and _ok["pairs"] == [(0, 0), (1, 1), (2, 2)])
+
+
+def _codes(res):
+    return sorted(c for c, _d in res["problems"])
+
+
+check("one line short is reported, because it shifts every line after it",
+      _codes(BB.batch_check(_three, [0, 1])) == ["count"])
+check("a region far bigger than the rest is two balloons that touch",
+      "giant" in _codes(BB.batch_check(_three + [_bx(0, 300, 900, 900)],
+                                       [0, 1, 2, 3])))
+check("a region far smaller is a slip of the mouse that would eat a line",
+      "tiny" in _codes(BB.batch_check(_three + [_bx(0, 300, 10, 10)],
+                                      [0, 1, 2, 3])))
+check("the same balloon marked twice is reported",
+      "overlap" in _codes(BB.batch_check(_three + [_bx(10, 10, 90, 90)],
+                                         [0, 1, 2, 3])))
+check("a line already typeset is reported - usually a second run",
+      _codes(BB.batch_check(_three, [0, 1, 2], done_units=[1])) == ["done"])
+check("a chosen line with no text would make an empty layer",
+      _codes(BB.batch_check(_three, [0, 1, 2],
+                            texts={0: "a", 1: "  ", 2: "c"})) == ["empty"])
+_sfx = BB.batch_check(_three + [_bx(0, 300, 100, 100, kind="sfx")],
+                      [0, 1, 2])
+check("an SFX region is passed over without using up a line",
+      _sfx["safe"] and _sfx["assign"] == [0, 1, 2, -1]
+      and _sfx["boxes"] == 3)
+check("nothing marked and nothing chosen is not a problem, just empty",
+      BB.batch_check([], [])["safe"]
+      and BB.batch_check([], [])["pairs"] == [])
+
+
+# --- two balloons that touch are one blob, unless you were watching --------
+# A finished selection cannot say how it was made. Watched as it grows, what
+# is new each time is a mark of its own, and marks already known keep their
+# own extent even once the pixels have run together.
+def _mask_of(w, h, rects):
+    m = bytearray(w * h)
+    for (x, y, rw, rh) in rects:
+        for yy in range(y, y + rh):
+            m[yy * w + x:yy * w + x + rw] = b"\xff" * rw
+    return bytes(m)
+
+
+_W, _H = 400, 300
+_one = [(40, 40, 100, 80)]
+_two = _one + [(138, 60, 100, 80)]          # the second TOUCHES the first
+check("the finished selection of two touching balloons is one region",
+      len(BB.regions_from_mask(_mask_of(_W, _H, _two), _W, _H)) == 1)
+_m1, _a1, _d1 = BB.track_regions(_mask_of(_W, _H, _one), _W, _H, (0, 0), [])
+check("watching: the first stroke is one mark",
+      len(_m1) == 1 and (_a1, _d1) == (1, 0))
+_m2, _a2, _d2 = BB.track_regions(_mask_of(_W, _H, _two), _W, _H, (0, 0), _m1)
+check("...and the second stays its own mark even though they touch",
+      len(_m2) == 2 and (_a2, _d2) == (1, 0))
+check("...with the first mark left exactly as it was",
+      (_m2[0]["x"], _m2[0]["y"], _m2[0]["w"], _m2[0]["h"]) == (40, 40, 100, 80))
+check("...and the new one measured where it actually is",
+      _m2[1]["x"] >= 100 and _m2[1]["y"] >= 40)
+# A mark outlives the selection that made it: drawing the next balloon as
+# its own selection deselects the one before, and that is the ordinary way
+# to work - the tool this is modelled on counts 2, 4, 5, 8 selections doing
+# exactly that. Dropping them would leave only the last balloon.
+_m3, _a3, _d3 = BB.track_regions(_mask_of(_W, _H, []), _W, _H, (0, 0), _m2)
+check("a mark outlives the selection that made it",
+      _m3 == _m2 and (_a3, _d3) == (0, 0))
+check("...unless the caller asks for the other rule",
+      BB.track_regions(_mask_of(_W, _H, []), _W, _H, (0, 0), _m2,
+                       keep=False) == ([], 0, 2))
+_m4, _a4, _d4 = BB.track_regions(_mask_of(_W, _H, _two), _W, _H, (0, 0), [])
+check("a first look at a finished selection still gives what is there",
+      len(_m4) == 1 and _a4 == 1)
+
+# A magic wand on a double balloon selects ONE connected shape, and nothing
+# about "one mark, one line" can see that it is two. The shape can: the
+# join is narrower than either lobe, and that pinch is measurable. The
+# arithmetic is the detector's own (find_waist / split_at_necks) - it was
+# simply never pointed at a selection.
+_fig8 = bytearray(400 * 500)
+for _cy, _r in ((140, 110), (360, 110)):
+    for _y in range(_cy - _r, _cy + _r):
+        for _x in range(200 - _r, 200 + _r):
+            if (_x - 200) ** 2 + (_y - _cy) ** 2 <= _r * _r:
+                _fig8[_y * 400 + _x] = 255
+for _y in range(238, 262):              # the waist that joins them
+    for _x in range(176, 224):
+        _fig8[_y * 400 + _x] = 255
+_fig8 = bytes(_fig8)
+_two_lobes = BB.regions_from_mask(_fig8, 400, 500)
+check("a double balloon picked in one click comes back as two marks",
+      len(_two_lobes) == 2)
+check("...split at the waist, so each lobe is its own",
+      _two_lobes[0]["h"] < 300 and _two_lobes[1]["y"] > 200)
+check("...and the splitting can be switched off",
+      len(BB.regions_from_mask(_fig8, 400, 500, split_necks=False)) == 1)
+check("a single balloon is left alone",
+      len(BB.regions_from_mask(bytes(bytearray([255] * (100 * 100))),
+                               100, 100)) == 1)
+# several at once on the first look are put in reading order (right first)
+_far = [(40, 40, 60, 60), (250, 40, 60, 60)]
+_m5, _a5, _d5 = BB.track_regions(_mask_of(_W, _H, _far), _W, _H, (0, 0), [])
+check("several found at once are put in reading order, rightmost first",
+      _a5 == 2 and _m5[0]["x"] > _m5[1]["x"])
+check("an empty mask is no marks and no crash",
+      BB.track_regions(b"", 0, 0, (0, 0), []) == ([], 0, 0))
+
+# ...and when the window was not open while it was drawn, the merged mark is
+# cut apart by pointing at the join: the cut runs across the longer side
+_tallbox = {"x": 100, "y": 200, "w": 80, "h": 300, "kind": "bubble"}
+_cut = BB.split_box(_tallbox, at_y=350)
+check("a tall mark is cut across, at the point given",
+      [(b["x"], b["y"], b["w"], b["h"]) for b in _cut]
+      == [(100, 200, 80, 150), (100, 350, 80, 150)])
+check("...and the halves are still the same kind of mark",
+      all(b["kind"] == "bubble" for b in _cut))
+check("a wide mark is cut down instead",
+      [(b["x"], b["w"]) for b in BB.split_box(
+          {"x": 100, "y": 200, "w": 300, "h": 80}, at_x=250)]
+      == [(100, 150), (250, 150)])
+check("a point outside it, or so near the edge that a half would be a "
+      "sliver, cuts nothing",
+      len(BB.split_box(_tallbox, at_y=900)) == 1
+      and len(BB.split_box(_tallbox, at_y=210)) == 1
+      and len(BB.split_box(_tallbox)) == 1)
+
+
+# --- the detector and the marks, each doing what it is good at --------------
+# You know which balloon you meant; a detector knows where a balloon stops.
+# So detection may only DIVIDE a mark - never move, grow or invent one.
+def _dx(x, y, w, h, kind="bubble"):
+    return {"x": x, "y": y, "w": w, "h": h, "kind": kind}
+
+
+_one_mark = _dx(100, 100, 120, 400)
+_two_found = [_dx(105, 110, 110, 170), _dx(105, 310, 110, 180)]
+_parts = BB.split_by_detection(_one_mark, _two_found)
+check("a mark holding two detected balloons is cut between them",
+      [(p["y"], p["h"]) for p in _parts] == [(100, 195), (295, 205)])
+check("...at the middle of the gap, so neither balloon is clipped",
+      _parts[0]["y"] + _parts[0]["h"] > _two_found[0]["y"]
+      + _two_found[0]["h"]
+      and _parts[1]["y"] < _two_found[1]["y"])
+check("...and each part takes the kind of what was found in it",
+      [p["kind"] for p in BB.split_by_detection(
+          _one_mark, [_two_found[0], _dx(105, 310, 110, 180, "sfx")])]
+      == ["bubble", "sfx"])
+check("one balloon, or none, means there is nothing to divide",
+      len(BB.split_by_detection(_one_mark, _two_found[:1])) == 1
+      and len(BB.split_by_detection(_one_mark, [])) == 1)
+check("a balloon that is barely inside the mark does not count",
+      len(BB.split_by_detection(
+          _one_mark, [_two_found[0], _dx(600, 310, 110, 180)])) == 1)
+check("what no mark covers is what is missing, and it is named",
+      [(d["x"], d["y"]) for d in
+       BB.unmarked(_two_found, [_dx(100, 100, 120, 200)])]
+      == [(105, 310)])
+check("...and with everything covered there is nothing to report",
+      BB.unmarked(_two_found, [_one_mark]) == []
+      and BB.unmarked([], [_one_mark]) == [])
+
+
+# --- a venv whose Python was uninstalled ------------------------------------
+# A venv's python.exe is a launcher that reads pyvenv.cfg and goes to the
+# interpreter named there for the standard library. Uninstall that one and
+# the folder still looks perfect - detect.py present, python.exe present -
+# until the middle of a page, where it says only: No Python at "...".
+import tempfile                                                 # noqa: E402
+
+_aspec = importlib.util.spec_from_file_location(               # noqa: E402
+    "typer_ai_backend", os.path.join("typer_kr", "ai_backend.py"))
+AB = importlib.util.module_from_spec(_aspec)
+_aspec.loader.exec_module(AB)
+
+_TMP = tempfile.mkdtemp(prefix="typer_ai_")
+_aid = os.path.join(_TMP, "fake_ai")
+os.makedirs(os.path.join(_aid, ".venv", "Scripts"), exist_ok=True)
+open(os.path.join(_aid, "detect.py"), "w").close()
+open(os.path.join(_aid, ".venv", "Scripts", "python.exe"),
+     "w").close()
+_cfg = os.path.join(_aid, ".venv", "pyvenv.cfg")
+with open(_cfg, "w", encoding="utf-8") as _fh:
+    _fh.write("home = %s\nversion = 3.12.10\n"
+              % os.path.join(_TMP, "gone312"))
+check("the interpreter a venv was built on is read out of pyvenv.cfg",
+      AB.venv_base(_aid) == os.path.join(_TMP, "gone312"))
+check("a folder that cannot run is still 'found', which is the trap",
+      AB.find_ai_dir(_aid) == _aid)
+check("...so it is asked up front, and says what is wrong",
+      "gone312" in AB.venv_problem(_aid)
+      and "rebuild" in AB.venv_problem(_aid))
+os.makedirs(os.path.join(_TMP, "gone312"), exist_ok=True)
+check("...and says nothing once that interpreter is back",
+      AB.venv_problem(_aid) == "")
+os.remove(os.path.join(_aid, ".venv", "Scripts", "python.exe"))
+check("no venv at all is its own answer",
+      "setup.ps1" in AB.venv_problem(_aid))
+check("and nothing asked is nothing reported", AB.venv_problem("") == "")
+
+
+# --- how many outlines a text has ------------------------------------------
+# There were exactly two, called outline and outline2, carried as four
+# separate arguments through every insert path. Two is a number somebody
+# picked, not a number the problem has.
+_olspec = importlib.util.spec_from_file_location(
+    "typer_outlines", os.path.join("typer_kr", "outlines.py"))
+OL = importlib.util.module_from_spec(_olspec)
+_olspec.loader.exec_module(OL)
+
+check("the two old fields are simply the first two rings",
+      OL.from_legacy("#fff", 4, "#000", 8) == [("#fff", 4.0), ("#000", 8.0)])
+check("...and one outline is a list of one, not a list with a hole in it",
+      OL.from_legacy("#fff", 4, None, 0) == [("#fff", 4.0)])
+check("a ring 0 px wide is no ring at all",
+      OL.normalise([("#a", 0), ("#b", 3)]) == [("#b", 3.0)])
+check("a ring with no colour is no ring either",
+      OL.normalise([(None, 5), ("", 5), ("#b", 3)]) == [("#b", 3.0)])
+# each ring is a copy of the whole text stroked at its own width, so the
+# widest has to go down first or it buries the ones inside it
+check("the drawing order is widest first, whatever order they were given",
+      OL.draw_order([("#a", 4), ("#b", 12), ("#c", 8)])
+      == [("#b", 12.0), ("#c", 8.0), ("#a", 4.0)])
+check("the widest is what a shadow has to match to keep the silhouette",
+      OL.widest([("#a", 4), ("#b", 12)]) == 12.0
+      and OL.widest([]) == 0.0)
+check("four rings saved into a version that knows two keep the inner two",
+      OL.to_legacy([("#a", 2), ("#b", 4), ("#c", 6)])
+      == ("#a", 2.0, "#b", 4.0))
+check("...and none at all answers without blowing up",
+      OL.to_legacy([]) == (None, 0.0, None, 0.0))
+check("adding, removing and changing one leave the rest alone",
+      OL.with_added([("#a", 4)], "#b", 9) == [("#a", 4.0), ("#b", 9.0)]
+      and OL.with_removed([("#a", 4), ("#b", 9)], 0) == [("#b", 9.0)]
+      and OL.with_changed([("#a", 4), ("#b", 9)], 1, px=20)
+      == [("#a", 4.0), ("#b", 20.0)])
+check("an index that is not there changes nothing",
+      OL.with_removed([("#a", 4)], 7) == [("#a", 4.0)]
+      and OL.with_changed([("#a", 4)], -1, px=99) == [("#a", 4.0)])
+check("there is a ceiling, because every ring costs a copy of the text",
+      len(OL.with_added([("#x", 1)] * OL.MAX_OUTLINES, "#y"))
+      == OL.MAX_OUTLINES)
+# the colour is passed through as it came: hex from a saved style, a Qt
+# colour from the live one, and this core knows about neither
+check("the colour is handed through untouched, whatever type it is",
+      OL.normalise([(object, 3)])[0][0] is object)
+
+
+# --- the room, measured by where the width is and not only how much --------
+# Widths alone cannot say where a row sits, and a rectangle needs the same x
+# in every row it spans. Measured against the true largest rectangle of 246
+# balloons, widths alone claim 7 % too much; spans land on 1.00.
+_lean = [[0.0, 0.5], [0.1, 0.6], [0.2, 0.7], [0.3, 0.8]]
+_same = [0.5] * 4                       # every row is half the box wide
+_w_rows, _h_rows = LP_layout.inner_rect(100, 100, "round", _same)
+_w_sp, _h_sp = LP_layout.inner_rect(100, 100, "round", _same, spans=_lean)
+check("four rows all half as wide look like half the box...",
+      abs(_w_rows - 50) < 1)
+check("...but if they are offset, what they SHARE is much less",
+      _w_sp < _w_rows and _w_sp > 0)
+_stack = [[0.25, 0.75]] * 4             # same place in every row
+check("rows at the same place share all of it",
+      abs(LP_layout.inner_rect(100, 100, "round", _same,
+                               spans=_stack)[0] - 50) < 1)
+check("spans that share nothing fall back instead of returning nothing",
+      LP_layout.inner_rect(100, 100, "round", _same,
+                           spans=[[0.0, 0.2], [0.8, 1.0]])[0] > 0)
+check("no spans is the old answer, unchanged",
+      LP_layout.inner_rect(400, 300, "rect") == (400, 300))
+
+# --- padding on each axis of its own ---------------------------------------
+check("one number still means the same on both axes",
+      LP_layout.pad_pair(0.12) == (0.12, 0.12))
+check("a pair says them separately",
+      LP_layout.pad_pair((0.04, 0.24)) == (0.04, 0.24))
+check("...and a pair of one repeats itself",
+      LP_layout.pad_pair((0.1,)) == (0.1, 0.1))
+check("nothing is no padding",
+      LP_layout.pad_pair(None) == (0.0, 0.0))
+# the measured defaults: sides 4 %, top/bottom 24 %. More air above and
+# below means a smaller font for the same box.
+_long = ("one two three four five six seven eight nine ten eleven "
+         "twelve thirteen fourteen fifteen sixteen")
+_tall = LP_layout.fit_text(_long, _measurer, 300, 200, 80, 6, (0.04, 0.24))
+_flat = LP_layout.fit_text(_long, _measurer, 300, 200, 80, 6, (0.04, 0.04))
+check("more air above and below gives a smaller size",
+      _tall and _flat and _tall[0] < _flat[0])
+check("...and more at the sides does too",
+      LP_layout.fit_text(_long, _measurer, 300, 200, 80, 6, (0.30, 0.04))[0]
+      < _flat[0])
 
 # --- batch placement: which line goes into which bubble ----------------------
 _bub = [{"kind": "bubble"}, {"kind": "bubble"}, {"kind": "bubble"}]
@@ -1692,9 +2207,15 @@ check("top shape keeps function words attached (no dangling stop-word)",
       not any(L.split() and LO._bare_last(L.split()[-1]) in LO._LINE_END_STOPS
               for L in _top[:-1]))
 
-# widow: the shaper's top pick doesn't leave a lone single word as the last line
-check("top shape avoids a single-word widow last line",
-      len(_top) < 2 or len(_top[-1].split()) >= 2)
+# A single word on the last line is a "widow" in prose typography and was
+# guarded against here. It is not one in this material: of 1445 finished
+# multi-line blocks in the project's own chapters, 1151 - **80 %** - end on
+# a single word ("LET'S / KEEP IT / UP THIS / YEAR / TOO"). The guard was
+# forbidding what the letterer does four times out of five, so what is
+# checked now is the thing that is actually wrong: a last line so short it
+# is a fragment of a word, or an empty one.
+check("the top shape's last line is a word, not a scrap",
+      len(_top) < 2 or (_top[-1].strip() and len(_top[-1].strip()) > 1))
 
 # outline-aware fit: reserving an inset shrinks the fitted size so outlined
 # text stays inside the box instead of overflowing.
@@ -2472,25 +2993,54 @@ _vspec = importlib.util.spec_from_file_location(
 VEND = importlib.util.module_from_spec(_vspec)
 _vspec.loader.exec_module(VEND)
 import hashlib as _hashlib
-_mismatch = []
-for _name, _want in VEND.UPSTREAM.items():
-    _data = open(os.path.join(_HERE, "typer_kr", "swapr", _name), "rb").read()
-    if _hashlib.sha256(_data).hexdigest() != _want:
-        _mismatch.append(_name)
+
+
+def _sha(path):
+    with open(path, "rb") as fh:
+        return _hashlib.sha256(fh.read()).hexdigest()
+
+
+# the copy in this folder is the one VENDORED says it is: nobody has edited
+# it by hand since it was brought over
+_mismatch = [_n for _n, _want in VEND.VENDORED.items()
+             if _sha(os.path.join(_HERE, "typer_kr", "swapr", _n)) != _want]
 check("swap: the vendored files match the hashes recorded for them",
       not _mismatch)
+
+# only kra.py may differ from its original, and only for the numpy guard
+check("swap: pairing.py is the original byte for byte",
+      VEND.VENDORED["pairing.py"] == VEND.UPSTREAM["pairing.py"])
+check("swap: the one adapted file says so, with a reason",
+      set(VEND.ADAPTED) == {"kra.py"} and VEND.ADAPTED["kra.py"].strip())
 
 # ...and if the original is on this machine, that it has not moved on
 _UPSTREAM_DIR = os.path.join(os.path.dirname(_HERE), "SwapR", "swapr")
 if os.path.isdir(_UPSTREAM_DIR):
-    _drift = []
-    for _name in VEND.UPSTREAM:
-        _src = os.path.join(_UPSTREAM_DIR, _name)
-        if os.path.exists(_src) and open(_src, "rb").read() != open(
-                os.path.join(_HERE, "typer_kr", "swapr", _name), "rb").read():
-            _drift.append(_name)
+    _drift = [_n for _n, _want in VEND.UPSTREAM.items()
+              if os.path.exists(os.path.join(_UPSTREAM_DIR, _n))
+              and _sha(os.path.join(_UPSTREAM_DIR, _n)) != _want]
     check("swap: the standalone SwapR has not drifted away from the copy",
           not _drift)
+
+# the adaptation is exactly that and nothing more: an optional import plus two
+# fallbacks, and the fallbacks are reached only when numpy is missing
+_KRA_SRC = open(os.path.join(_HERE, "typer_kr", "swapr", "kra.py"),
+                encoding="utf-8").read()
+check("swap: numpy is imported, but not required",
+      "try:\n    import numpy as np\nexcept ImportError:\n    np = None"
+      in _KRA_SRC)
+check("swap: without numpy the tiles are cut by the pure-Python twin",
+      "cut = _cut_tiles_np if np is not None else _cut_tiles_py" in _KRA_SRC)
+check("swap: ...and the LZF encoder has the same escape hatch",
+      "    if np is None:\n        return _encode_segments_py(segments)"
+      in _KRA_SRC)
+check("swap: the pure-Python twins are really there",
+      "def _cut_tiles_py(" in _KRA_SRC
+      and "def _encode_segments_py(" in _KRA_SRC)
+# the change is marked in the file, so the next person copying it sees it
+check("swap: the one change is marked as such in the file",
+      "VENDORED CHANGE" in _KRA_SRC)
+
 
 
 # --- where nothing on offer fills the bubble ------------------------------

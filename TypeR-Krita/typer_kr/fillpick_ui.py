@@ -21,11 +21,13 @@ different question, and two panels that disagree about one checkbox are
 cheaper than a third implementation of both.
 """
 from ._qt import Qt, pyqtSignal, QColor
-from ._qt import (QDialog, QVBoxLayout, QWidget, QTabWidget, QColorDialog,
-                  QDialogButtonBox, QLabel, QStackedWidget, QPushButton)
+from ._qt import (QDialog, QVBoxLayout, QHBoxLayout, QWidget, QTabWidget,
+                  QColorDialog, QDialogButtonBox, QLabel, QStackedWidget,
+                  QPushButton, QCheckBox, QSpinBox)
 
 from .patterngen import PatternGeneratorDialog
 from .patternlib_ui import PatternBrowser
+from . import outlines as OL
 
 #: what the chooser is offering when each tab is in front
 MODE_COLOR = "color"
@@ -42,6 +44,14 @@ _FALLBACK = {
     "fill_pixels_note": ("A pattern or gradient fill is inserted as pixels, "
                          "not as an editable text layer."),
     "patlib_back": "← Back to the patterns",
+    "fill_outline": "Outline",
+    "fill_outline_tip": ("Rings around the letters, innermost first. As "
+                         "many as you like - each one is another copy of "
+                         "the text, so a page full of them is a page that "
+                         "takes its time."),
+    "fill_outline_add": "+ Another outline",
+    "fill_outline_n": "{n}.",
+    "fill_outline_drop": "Remove this outline",
 }
 
 
@@ -53,6 +63,11 @@ class FillChooserDialog(QDialog):
     fillChanged = pyqtSignal(str, object, object, object)
     #: a tile the user asked to keep in the pattern library
     saveRequested = pyqtSignal(object)
+    #: (on, [(hex, px), ...]) whenever the rings change. Not part of
+    #: fillChanged: an outline is not a fill. The tab in front says what
+    #: the letters are made of; the rings sit around them either way,
+    #: which is why they are under the tabs and not one of them.
+    outlinesChanged = pyqtSignal(bool, object)
 
     def __init__(self, parent=None, tr=None, color=None, sources=None):
         super().__init__(parent)
@@ -109,6 +124,20 @@ class FillChooserDialog(QDialog):
         self.tabs.currentChanged.connect(lambda _i: self._announce())
         lay.addWidget(self.tabs)
 
+        # --- the rings, under the tabs rather than as one of them -------
+        self._rings = []
+        self.outline_chk = QCheckBox(self.t("fill_outline"), self)
+        self.outline_chk.setToolTip(self.t("fill_outline_tip"))
+        self.outline_chk.toggled.connect(lambda _v: self._rings_changed())
+        lay.addWidget(self.outline_chk)
+        self.rings_host = QWidget(self)
+        self.rings_lay = QVBoxLayout(self.rings_host)
+        self.rings_lay.setContentsMargins(12, 0, 0, 0)
+        lay.addWidget(self.rings_host)
+        self.add_ring_btn = QPushButton(self.t("fill_outline_add"), self)
+        self.add_ring_btn.clicked.connect(self._add_ring)
+        lay.addWidget(self.add_ring_btn)
+
         buttons = QDialogButtonBox(
             QDialogButtonBox.StandardButton.Ok
             | QDialogButtonBox.StandardButton.Cancel, self)
@@ -119,6 +148,104 @@ class FillChooserDialog(QDialog):
     def t(self, key):
         s = self._tr(key)
         return _FALLBACK.get(key, key) if s == key else s
+
+    # --- the rings -------------------------------------------------------
+    def set_outlines(self, on, rings):
+        """Show the outlines the text has now, without announcing them."""
+        self._rings = [(str(c), float(px)) for c, px in (rings or [])]
+        self.outline_chk.blockSignals(True)
+        self.outline_chk.setChecked(bool(on))
+        self.outline_chk.blockSignals(False)
+        self._build_rings()
+
+    def outlines(self):
+        return bool(self.outline_chk.isChecked()), list(self._rings)
+
+    def _build_rings(self):
+        """One row per ring: its colour, its width, and a way to say no.
+
+        Rebuilt whole rather than edited in place - a handful of rows is
+        nothing to redraw, and keeping row widgets in step with a list
+        that can be added to and removed from in the middle is how off-
+        by-one bugs are made.
+        """
+        while self.rings_lay.count():
+            it = self.rings_lay.takeAt(0)
+            w = it.widget()
+            if w is not None:
+                w.setParent(None)
+        for i, (col, px) in enumerate(self._rings):
+            row = QWidget(self.rings_host)
+            h = QHBoxLayout(row)
+            h.setContentsMargins(0, 0, 0, 0)
+            h.addWidget(QLabel(self.t("fill_outline_n").format(n=i + 1), row))
+            swatch = QPushButton("", row)
+            swatch.setFixedWidth(46)
+            swatch.setStyleSheet("QPushButton { background-color: %s; }" % col)
+            swatch.clicked.connect(lambda _c=False, k=i: self._pick_ring(k))
+            h.addWidget(swatch)
+            spin = QSpinBox(row)
+            spin.setRange(1, 200)
+            spin.setSuffix(" px")
+            spin.setValue(max(1, int(round(px))))
+            spin.valueChanged.connect(
+                lambda v, k=i: self._set_ring_px(k, v))
+            h.addWidget(spin)
+            drop = QPushButton("✕", row)
+            drop.setFixedWidth(28)
+            drop.setToolTip(self.t("fill_outline_drop"))
+            drop.clicked.connect(lambda _c=False, k=i: self._drop_ring(k))
+            h.addWidget(drop)
+            h.addStretch(1)
+            self.rings_lay.addWidget(row)
+        self.add_ring_btn.setEnabled(len(self._rings) < OL.MAX_OUTLINES)
+        self.rings_host.setEnabled(self.outline_chk.isChecked())
+        self.add_ring_btn.setEnabled(
+            self.outline_chk.isChecked()
+            and len(self._rings) < OL.MAX_OUTLINES)
+
+    def _pick_ring(self, i):
+        if not (0 <= i < len(self._rings)):
+            return
+        col = QColorDialog.getColor(QColor(self._rings[i][0]), self,
+                                    self.t("fill_outline"))
+        if not col.isValid():
+            return
+        self._rings = OL.with_changed(self._rings, i, color=col.name())
+        self._build_rings()
+        self._rings_changed()
+
+    def _set_ring_px(self, i, px):
+        self._rings = OL.with_changed(self._rings, i, px=px)
+        self._rings_changed()
+
+    def _drop_ring(self, i):
+        self._rings = OL.with_removed(self._rings, i)
+        self._build_rings()
+        self._rings_changed()
+
+    def _add_ring(self):
+        """One more, wider than the widest - which is where a new ring
+        can actually be seen. Starting them all at the same width would
+        make the first few additions look like nothing happened."""
+        widest = OL.widest(self._rings)
+        col = self._rings[-1][0] if self._rings else "#000000"
+        self._rings = OL.with_added(self._rings, col,
+                                    (widest + 4.0) if widest else
+                                    OL.DEFAULT_PX)
+        if not self.outline_chk.isChecked():
+            self.outline_chk.blockSignals(True)
+            self.outline_chk.setChecked(True)
+            self.outline_chk.blockSignals(False)
+        self._build_rings()
+        self._rings_changed()
+
+    def _rings_changed(self):
+        self.rings_host.setEnabled(self.outline_chk.isChecked())
+        self.add_ring_btn.setEnabled(
+            self.outline_chk.isChecked()
+            and len(self._rings) < OL.MAX_OUTLINES)
+        self.outlinesChanged.emit(*self.outlines())
 
     def _with_note(self, panel):
         """A generator panel with the line about pixels under it.
