@@ -1412,6 +1412,40 @@ def ellipse_mask(w, h):
     return bytes(data)
 
 
+def box_iou(a, b):
+    """Overlap of two boxes as a fraction of the area they cover together.
+
+    Boxes are dicts with x, y, w, h. 1.0 is the same box, 0.0 no overlap at
+    all. Used to recognise a region as one that was already seen - the same
+    balloon selected twice is never pixel-identical, so equality is no use.
+    """
+    ax2, ay2 = a["x"] + a["w"], a["y"] + a["h"]
+    bx2, by2 = b["x"] + b["w"], b["y"] + b["h"]
+    ix = max(0, min(ax2, bx2) - max(a["x"], b["x"]))
+    iy = max(0, min(ay2, by2) - max(a["y"], b["y"]))
+    inter = ix * iy
+    union = a["w"] * a["h"] + b["w"] * b["h"] - inter
+    return inter / float(union or 1)
+
+
+def without_dropped(regions, dropped, thresh=0.5):
+    """`regions` minus the ones that match something in `dropped`.
+
+    A mark the user threw away is still inside the document's selection, so
+    the watcher finds it again the moment anything else about the selection
+    changes. Matching is by overlap, not by equality: the region comes back
+    out of the same pixels but not byte for byte the same box.
+    """
+    if not dropped:
+        return list(regions or [])
+    out = []
+    for r in regions or ():
+        if any(box_iou(r, d) >= thresh for d in dropped):
+            continue
+        out.append(r)
+    return out
+
+
 def grow_to_blob(gray, w, h, box, thresh=BRIGHT_THRESH, limit=0.6,
                  lines=7, others=()):
     """Grow `box` = (x, y, bw, bh) outwards to the balloon's own outline.

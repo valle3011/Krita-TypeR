@@ -95,7 +95,7 @@ from . import ai_backend as AB
 # Human-facing version number for this build (bump on releases).
 # Version scheme: a real feature update bumps the minor (1.7 → 1.8 → 1.9 →
 # 1.10 …); a pure bug-fix release bumps a third patch number (1.8 → 1.8.1 …).
-VERSION = "1.24"
+VERSION = "1.24.1"
 
 # BubblR (the AI bubble-detection tab) is still experimental and depends on the
 # external BubblR-AI model. It is LOCKED OFF in public releases: the tab is
@@ -16874,6 +16874,7 @@ class TyperDocker(DockWidget):
             self._mark_raw = None
             self._mark_seen = []
             self._mark_added = 0
+            self._mark_dropped = []
         if doc is None:
             return
         got = self._batch_selection_mask()
@@ -16889,9 +16890,14 @@ class TyperDocker(DockWidget):
             # "Start over" is how you clear them on purpose.
             return
         data, x, y, w, h = got
-        self._mark_seen, added, _dropped = BB.track_regions(
+        seen, added, _dropped = BB.track_regions(
             data, w, h, origin=(x, y), known=self._mark_seen)
-        self._mark_added += added
+        # the ones that were thrown away are not marks again just because
+        # the selection they came out of is still on the page
+        kept = BB.without_dropped(seen, getattr(self, "_mark_dropped", None))
+        added -= len(seen) - len(kept)
+        self._mark_seen = kept
+        self._mark_added += max(0, added)
         win = getattr(self, "_batch_win", None)
         if win is not None:
             win.marks_changed()
@@ -16923,6 +16929,7 @@ class TyperDocker(DockWidget):
         self._mark_raw = None
         self._mark_seen = []
         self._mark_added = 0
+        self._mark_dropped = []     # starting over un-throws them too
         self._mark_watch_tick()     # the guarded one: this is called from
         #                             the window, where a failure to look
         #                             must not take the window with it
@@ -17119,8 +17126,22 @@ class TyperDocker(DockWidget):
             boxes, rtl=self.ai_opt("bpRtl", "true") == "true")
 
     def _batch_set_marks(self, boxes):
-        """The window changed them (a mark was split): keep its answer."""
-        self._mark_seen = [dict(b) for b in (boxes or [])]
+        """The window changed them (a mark was split, or thrown away).
+
+        A mark that is gone from the window's list was thrown away on
+        purpose, and it has to stay gone: the region is still inside the
+        document's selection, so the watcher would hand it back the next
+        time anything about the selection changes - which looks exactly
+        like a box that cannot be removed.
+        """
+        new = [dict(b) for b in (boxes or [])]
+        old = list(getattr(self, "_mark_seen", []) or [])
+        dropped = list(getattr(self, "_mark_dropped", []) or [])
+        for b in old:
+            if not any(BB.box_iou(b, n) >= 0.5 for n in new):
+                dropped.append(dict(b))
+        self._mark_dropped = dropped
+        self._mark_seen = new
 
     def _batch_selection_mask(self):
         """The raw selection, for watching it grow: (bytes, x, y, w, h).

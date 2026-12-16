@@ -13,6 +13,33 @@ first, and each carries both interface languages, like the rest of the plugin.
 
 #: [(version, {lang: [line, ...]}), ...] - newest first.
 CHANGELOG = [
+    ("1.24.1", {
+        "en": [
+            "A mark you throw away with a right-click stays thrown away. "
+            "It went out of the list and the watcher put it straight "
+            "back: the region is still inside the document's selection, "
+            "and anything that changed the selection afterwards - the "
+            "next stroke, a click on the canvas, the docker selecting a "
+            "balloon - made it look like a mark nobody had seen yet. What "
+            "you got was a box that could not be removed, only "
+            "un-numbered. The ones you threw away are remembered now; "
+            "Start over forgets them again, so the same balloon can be "
+            "marked afresh.",
+        ],
+        "de": [
+            "Eine Marke, die du mit Rechtsklick wegwirfst, bleibt weg. "
+            "Sie flog aus der Liste und der Wächter legte sie sofort "
+            "wieder an: die Fläche steckt ja noch in der Auswahl des "
+            "Dokuments, und alles, was die Auswahl danach veränderte - "
+            "der nächste Strich, ein Klick auf die Leinwand, der Docker, "
+            "der eine Blase auswählt -, ließ sie wie eine Marke aussehen, "
+            "die noch niemand gesehen hat. Übrig blieb ein Kasten, der "
+            "sich nicht entfernen ließ, sondern nur seine Nummer verlor. "
+            "Die weggeworfenen werden jetzt gemerkt; „Start over\" "
+            "vergisst sie wieder, dieselbe Blase lässt sich also neu "
+            "markieren.",
+        ],
+    }),
     ("1.24", {
         "en": [
             "BubblR is no longer hidden. The tab finds the speech bubbles "

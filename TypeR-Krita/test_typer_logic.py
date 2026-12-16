@@ -1108,6 +1108,30 @@ _PX_U16 = bytes([0x11, 0x11, 0x20, 0x20, 0x33, 0x33, 0xFF, 0xFF,
 _GRAY_U8 = bytes([0x55, 0xAA])                      # grayscale: value, alpha
 _GRAY_U16 = bytes([0x55, 0x55, 0xAA, 0xAA, 0x40, 0x40, 0xFF, 0xFF])
 
+# --- a mark that was thrown away ------------------------------------------
+# The region stays inside the document's selection, so the watcher finds it
+# again; what makes it stay gone is remembering that it was dropped. Matching
+# has to be by overlap - the same balloon never comes back as the same box.
+_A = {"x": 100, "y": 100, "w": 80, "h": 60}
+_A_NUDGED = {"x": 103, "y": 98, "w": 78, "h": 62}
+_B = {"x": 400, "y": 100, "w": 80, "h": 60}
+check("dropped: the same box overlaps itself completely",
+      abs(BB.box_iou(_A, dict(_A)) - 1.0) < 1e-9)
+check("dropped: two boxes apart do not overlap at all",
+      BB.box_iou(_A, _B) == 0.0)
+check("dropped: the same balloon selected again counts as the same box",
+      BB.box_iou(_A, _A_NUDGED) > 0.8)
+check("dropped: a region matching a thrown-away one is left out",
+      BB.without_dropped([_A_NUDGED, _B], [_A]) == [_B])
+check("dropped: with nothing thrown away everything stays",
+      BB.without_dropped([_A, _B], []) == [_A, _B]
+      and BB.without_dropped([_A, _B], None) == [_A, _B])
+check("dropped: a box that merely touches one is not the same box",
+      BB.without_dropped([{"x": 170, "y": 100, "w": 80, "h": 60}], [_A])
+      == [{"x": 170, "y": 100, "w": 80, "h": 60}])
+check("dropped: the list that comes back is a new one, not the input",
+      BB.without_dropped([_A], []) is not None)
+
 # --- growing a detection box out to the balloon ----------------------------
 # The detector learned boxes around the WRITING. On a cleaned page the balloon
 # is bigger than that, and measuring the shape or the size inside the small box

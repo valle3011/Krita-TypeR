@@ -4572,6 +4572,35 @@ if imported:
         _bd._batch_forget_marks()
         check("starting over is how they are cleared on purpose",
               _bd._mark_seen == [])
+
+        # Throwing a mark away has to stick. The region is still inside the
+        # document's selection, so the next thing that changes the selection
+        # used to hand it straight back - a box that could not be removed,
+        # only un-numbered.
+        _sel[0] = _mk([(40, 40, 100, 80), (250, 40, 90, 90)])
+        _bd._mark_watch()
+        check("two balloons marked", len(_bd._mark_seen) == 2)
+        _keep = [b for b in _bd._mark_seen if b["x"] < 200]
+        _bd._batch_set_marks(_keep)          # right-click on the other one
+        check("the window's answer is taken as it stands",
+              len(_bd._mark_seen) == 1)
+        _sel[0] = _mk([(40, 40, 100, 80), (250, 40, 90, 90), (60, 200, 70, 70)])
+        _bd._mark_watch()
+        check("the thrown-away mark does not come back with the next stroke",
+              len(_bd._mark_seen) == 2
+              and all(b["y"] > 150 or b["x"] < 200 for b in _bd._mark_seen))
+        check("...and the new stroke still becomes a mark",
+              any(b["y"] > 150 for b in _bd._mark_seen))
+        # the same balloon marked deliberately again is a different matter:
+        # starting over forgets what was thrown away
+        _bd._batch_forget_marks()
+        _sel[0] = _mk([(250, 40, 90, 90)])
+        _bd._mark_watch()
+        check("starting over un-throws them: the balloon can be marked again",
+              any(b["x"] <= 250 < b["x"] + b["w"]
+                  and b["y"] <= 40 < b["y"] + b["h"]
+                  for b in _bd._mark_seen))
+        _bd._batch_forget_marks()
         _sel[0] = _mk([(40, 40, 100, 80), (138, 60, 100, 80)])
         _bd._mark_watch()
         # "nothing seen" has two causes that look the same from outside, so
