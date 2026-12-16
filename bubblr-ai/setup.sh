@@ -9,7 +9,7 @@
 # and TypeR goes back to its built-in detection.
 set -e
 cd "$(dirname "$0")"
-VERSION="${1:-v1.24}"
+VERSION="${1:-v1.24.1}"
 
 if [ ! -d .venv ]; then
     echo "Creating the environment (Python 3.10 or newer)..."

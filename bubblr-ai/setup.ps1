@@ -6,7 +6,7 @@
 # the detector needs, and fetches the models. Nothing is installed system-wide
 # and nothing outside this folder is touched; delete the folder and TypeR goes
 # back to its built-in detection.
-param([string]$Version = "v1.24")
+param([string]$Version = "v1.24.1")
 
 $ErrorActionPreference = "Stop"
 Set-Location $PSScriptRoot
