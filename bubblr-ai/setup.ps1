@@ -6,8 +6,6 @@
 # the detector needs, and fetches the models. Nothing is installed system-wide
 # and nothing outside this folder is touched; delete the folder and TypeR goes
 # back to its built-in detection.
-param([string]$Version = "v1.24.1")
-
 $ErrorActionPreference = "Stop"
 Set-Location $PSScriptRoot
 
@@ -37,11 +35,11 @@ New-Item -ItemType Directory -Force models | Out-Null
 # asset of the TypeR release. It is what the plugin uses when it is present.
 if (-not (Test-Path "models\bubblr-finetuned.onnx")) {
     Write-Host "Downloading the fine-tuned model (~10 MB)..."
-    $url = "https://github.com/valle3011/Krita-TypeR/releases/download/$Version/bubblr-finetuned.onnx"
+    $url = "https://github.com/valle3011/Krita-TypeR/releases/latest/download/bubblr-finetuned.onnx"
     Invoke-WebRequest $url -OutFile "models\bubblr-finetuned.onnx"
     # detect.py only prefers this model over the baseline when a marker says
     # it was judged the better one - see pick_model().
-    Set-Content -Path "models\bubblr-finetuned.onnx.promoted" -Value "shipped with $Version" -Encoding utf8
+    Set-Content -Path "models\bubblr-finetuned.onnx.promoted" -Value "downloaded by setup.ps1" -Encoding utf8
 }
 
 # The baseline: someone else's model (ogkalu, Apache-2.0), kept as the fallback

@@ -9,7 +9,6 @@
 # and TypeR goes back to its built-in detection.
 set -e
 cd "$(dirname "$0")"
-VERSION="${1:-v1.24.1}"
 
 if [ ! -d .venv ]; then
     echo "Creating the environment (Python 3.10 or newer)..."
@@ -36,10 +35,10 @@ mkdir -p models
 if [ ! -f models/bubblr-finetuned.onnx ]; then
     echo "Downloading the fine-tuned model (~10 MB)..."
     curl -fL -o models/bubblr-finetuned.onnx \
-        "https://github.com/valle3011/Krita-TypeR/releases/download/$VERSION/bubblr-finetuned.onnx"
+        "https://github.com/valle3011/Krita-TypeR/releases/latest/download/bubblr-finetuned.onnx"
     # detect.py only prefers this model over the baseline when a marker says
     # it was judged the better one - see pick_model().
-    echo "shipped with $VERSION" > models/bubblr-finetuned.onnx.promoted
+    echo "downloaded by setup.sh" > models/bubblr-finetuned.onnx.promoted
 fi
 
 # The baseline: someone else's model (ogkalu, Apache-2.0), kept as the

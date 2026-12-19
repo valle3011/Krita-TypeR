@@ -13,6 +13,42 @@ first, and each carries both interface languages, like the rest of the plugin.
 
 #: [(version, {lang: [line, ...]}), ...] - newest first.
 CHANGELOG = [
+    ("1.24.2", {
+        "en": [
+            "The shape you pick in TextShapR really does stay picked. It "
+            "was meant to since 1.9 and had been quietly failing: the "
+            "re-fit that holds the line breaks while only the size is "
+            "searched was still being handed one padding number after "
+            "padding learned to differ sideways from up-and-down, the "
+            "arithmetic raised, and the guard around it read that as "
+            "\"does not fit\" and dropped the pin - on every refresh. Your "
+            "shape then survived only when the generator happened to "
+            "offer it again, which is why making the text smaller lost it "
+            "and making it bigger usually did not. Now the size gives way "
+            "instead of the shape: pick a card and it is re-fitted "
+            "smaller until it fits, with the size on the card, and a box "
+            "too small to hold it at all keeps your pick for when there "
+            "is room again. The mode buttons still drop it, because that "
+            "is what they are for.",
+        ],
+        "de": [
+            "Die Form, die du in TextShapR wählst, bleibt wirklich "
+            "gewählt. So war es seit 1.9 gemeint und es scheiterte still: "
+            "dem Neueinpassen, das die Umbrüche hält und nur die Größe "
+            "sucht, wurde weiterhin eine einzelne Polsterungszahl "
+            "gereicht, nachdem die Polsterung seitlich anders sein darf "
+            "als oben und unten. Die Rechnung warf einen Fehler, die "
+            "Absicherung darum las ihn als „passt nicht\" und warf den "
+            "Merker weg - bei jeder Aktualisierung. Deine Form überlebte "
+            "dann nur, wenn der Generator sie zufällig erneut vorschlug, "
+            "weshalb kleinerer Text sie verlor und größerer meist nicht. "
+            "Jetzt gibt die Größe nach statt der Form: eine gewählte "
+            "Karte wird so weit verkleinert, bis sie passt, die Größe "
+            "steht auf der Karte, und eine Blase, in die sie gar nicht "
+            "passt, behält deine Wahl für später. Die Mode-Knöpfe werfen "
+            "sie weiterhin weg, dafür sind sie da.",
+        ],
+    }),
     ("1.24.1", {
         "en": [
             "A mark you throw away with a right-click stays thrown away. "

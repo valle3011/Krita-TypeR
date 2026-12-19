@@ -1820,6 +1820,51 @@ if imported:
             check("a picked TextShapR shape survives a SIZE change",
                   [TK.L.runs_text(r)
                    for r in _sw._cands[_sw._sel]["lines"]] == _pin)
+            # Making the text SMALLER used to lose it. The pin is re-fitted
+            # with the padding pair, and being handed the pair while using it
+            # as a single number raised inside the re-fit - which the except
+            # there read as "does not fit", so the pin was dropped on every
+            # refresh and the shape only survived when the generator happened
+            # to produce it again.
+            _sw._select(2, user=True)
+            _pin2 = [TK.L.runs_text(r) for r in _sw._cands[_sw._sel]["lines"]]
+            _sd.size_spin.setValue(20)
+            _sw.restyle()
+            check("a picked shape survives the size being made SMALLER",
+                  [TK.L.runs_text(r)
+                   for r in _sw._cands[_sw._sel]["lines"]] == _pin2)
+            check("...and the pin is still set afterwards, not quietly gone",
+                  _sw._custom is not None)
+            # padding that differs sideways from up-and-down is the shape of
+            # the bug: the pair has to be read as a pair
+            _sd.pad_spin.setValue(8)
+            _sd.pad_v_spin.setValue(26)
+            _sw.restyle()
+            check("...and survives padding that is not the same both ways",
+                  [TK.L.runs_text(r)
+                   for r in _sw._cands[_sw._sel]["lines"]] == _pin2)
+            # the size gives way, not the shape: re-fitted smaller, and the
+            # card says which size it would insert
+            _sd.pad_spin.setValue(12)
+            _sd.pad_v_spin.setValue(12)
+            _sd.size_spin.setValue(200)
+            _sw.restyle()
+            _px = _sw._cands[_sw._sel].get("px")
+            check("the picked shape is re-fitted to a size that fits",
+                  [TK.L.runs_text(r)
+                   for r in _sw._cands[_sw._sel]["lines"]] == _pin2
+                  and _px and _px <= 200)
+            # a bubble far too small for it: the shape is still not swapped
+            # for another one behind your back
+            _KR_APP._doc = _FakeDoc(60, 40)
+            _sw.restyle()
+            check("an impossible box keeps the pin instead of picking anew",
+                  _sw._custom is not None)
+            _KR_APP._doc = _FakeDoc(500, 700)
+            _sw.restyle()
+            check("...and the shape comes back when there is room again",
+                  [TK.L.runs_text(r)
+                   for r in _sw._cands[_sw._sel]["lines"]] == _pin2)
             _sw._reshuffle()
             check("an explicit reshuffle (mode toggle) drops the pin",
                   _sw._custom is None)

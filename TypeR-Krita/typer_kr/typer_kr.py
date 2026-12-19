@@ -95,7 +95,7 @@ from . import ai_backend as AB
 # Human-facing version number for this build (bump on releases).
 # Version scheme: a real feature update bumps the minor (1.7 → 1.8 → 1.9 →
 # 1.10 …); a pure bug-fix release bumps a third patch number (1.8 → 1.8.1 …).
-VERSION = "1.24.1"
+VERSION = "1.24.2"
 
 # BubblR (the AI bubble-detection tab) is still experimental and depends on the
 # external BubblR-AI model. It is LOCKED OFF in public releases: the tab is
@@ -6417,6 +6417,13 @@ class TextShapRWidget(QWidget):
         d = self._docker
         prev_key = self._cand_key(self._cands[self._sel]) \
             if 0 <= self._sel < len(self._cands) else None
+        # The pin outranks whatever is selected right now: a refresh that
+        # could not fit the pinned shape leaves the selection on some other
+        # card, and without this the NEXT refresh would restore that card
+        # instead of the shape you picked - the pin would survive in name
+        # only. The pin is already stored in the key's own form.
+        if self._custom:
+            prev_key = tuple(self._custom)
         prev_index = self._sel
         for card in self._cards:
             self._flow.removeWidget(card)
@@ -6475,9 +6482,19 @@ class TextShapRWidget(QWidget):
         self._select(self._restore_index(prev_key, prev_index))
 
     def _readd_custom(self, measurer, box_w, box_h, pad_frac, max_px):
-        """Re-fit the hand-edited arrangement to the current style/box and put
-        it back into the candidate list (at the slot it was picked from), so
-        changing the size does not throw the manual line breaks away."""
+        """Re-fit the picked arrangement to the current style/box and put it
+        back into the candidate list (at the slot it was picked from).
+
+        This is what "the shape you pick stays picked" rests on: the line
+        breaks are fixed and only the SIZE is searched, so a style change
+        makes the text smaller rather than making it a different shape.
+
+        `pad_frac` is (sideways, up-and-down) - one number is still accepted,
+        because a saved style from before there were two has only one. Being
+        handed the pair and using it as a single number is how this used to
+        fail: the multiplication raised, the except below read it as "does
+        not fit", and the pin was dropped on every refresh.
+        """
         word_lines = []
         for ln in self._custom:
             c, m = parse_bold(ln)
@@ -6486,16 +6503,24 @@ class TextShapRWidget(QWidget):
                 word_lines.append(ws)
         if not word_lines:
             return
+        try:
+            pad_w, pad_h = pad_frac
+        except TypeError:
+            pad_w = pad_h = pad_frac
         _ins = 2.0 * self._outline_inset()
         try:
             res = L.fit_fixed_lines(word_lines, measurer,
-                                    box_w * (1.0 - pad_frac) - _ins,
-                                    box_h * (1.0 - pad_frac) - _ins, max_px, 6)
-        except Exception:
+                                    box_w * (1.0 - pad_w) - _ins,
+                                    box_h * (1.0 - pad_h) - _ins,
+                                    max_px, SHAPER_MIN_PX)
+        except Exception:                           # noqa: BLE001
             res = None
         if not res:
-            self._custom = None
-            self._custom_hand = False
+            # It does not fit even at the smallest size the shaper will go
+            # to - a bubble that small, or an outline that wide. The pin is
+            # KEPT: the next change to the style may well make room again,
+            # and silently handing back a different shape is the thing this
+            # whole path exists to prevent.
             return
         px, wl = res
         runs = [L.line_runs(ws) for ws in wl]
