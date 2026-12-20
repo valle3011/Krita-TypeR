@@ -95,7 +95,7 @@ from . import ai_backend as AB
 # Human-facing version number for this build (bump on releases).
 # Version scheme: a real feature update bumps the minor (1.7 → 1.8 → 1.9 →
 # 1.10 …); a pure bug-fix release bumps a third patch number (1.8 → 1.8.1 …).
-VERSION = "1.25"
+VERSION = "1.25.1"
 
 # BubblR (the AI bubble-detection tab) is still experimental and depends on the
 # external BubblR-AI model. It is LOCKED OFF in public releases: the tab is
@@ -1845,6 +1845,10 @@ LANG = {
         "bp_pick_ai": "Select the BubblR 'ai' folder",
         "st_bp_no_script": "Load a script on the Type tab first.",
         "bw_size": "Size",
+        "bw_p_mismatch": ("{k} line(s) do not match the size of the balloon "
+                          "they would go into - a long line in a small "
+                          "balloon is what a pairing looks like when it has "
+                          "slipped by one. The count alone cannot see that."),
         "bw_size_to": "to",
         "bw_size_tip": ("The range a page run may pick a size from. The "
                         "Style tab's size is for the line you are typing "
@@ -3278,6 +3282,11 @@ LANG = {
         "bp_pick_ai": "BubblR-'ai'-Ordner auswählen",
         "st_bp_no_script": "Bitte zuerst ein Skript im Type-Tab laden.",
         "bw_size": "Größe",
+        "bw_p_mismatch": ("{k} Zeile(n) passen nicht zur Größe der Blase, in "
+                          "die sie kämen \u2013 eine lange Zeile in einer "
+                          "kleinen Blase sieht so aus, wenn eine Paarung um "
+                          "eins verrutscht ist. Die Anzahl allein sieht das "
+                          "nicht."),
         "bw_size_to": "bis",
         "bw_size_tip": ("Der Bereich, aus dem ein Seitenlauf die Größe "
                         "wählen darf. Die Größe im Style-Tab gilt der Zeile, "

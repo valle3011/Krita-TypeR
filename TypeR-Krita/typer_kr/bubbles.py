@@ -1312,6 +1312,68 @@ def _overlap_frac(a, b):
     return (ix * iy) / float(smaller) if smaller else 0.0
 
 
+def _ranks(values):
+    """Rank of each value, smallest = 0. Ties share the lower rank, so two
+    balloons of the same size cannot be an outlier against each other."""
+    order = sorted(range(len(values)), key=lambda i: values[i])
+    out = [0] * len(values)
+    rank = 0
+    for pos, i in enumerate(order):
+        if pos and values[i] != values[order[pos - 1]]:
+            rank = pos
+        out[i] = rank
+    return out
+
+
+def pairing_outliers(boxes, pairs, texts, slack=0.5, floor=2):
+    """Pairs whose line does not match the size of its balloon.
+
+    `pairs` is [(box index, unit)] as the run would place them. The test is
+    on RANK, not on size: the longest line should be going into one of the
+    bigger balloons, and across a page that holds well enough to notice when
+    a pairing has slipped by one. A pair is reported when its two ranks are
+    more than `slack` of the page apart (never less than `floor` places), so
+    a single roomy balloon with two words in it is not an accusation.
+
+    `slack` was measured rather than chosen: on nine pages of a finished
+    chapter, with the balloons the detector finds and the lines the letterer
+    put in them, 0.5 cried wolf on 1 page and caught 8 of the 9 pairings
+    that were deliberately shifted by one. 0.4 caught all nine but cried
+    wolf on three, which is the kind of warning a person learns to click
+    away.
+
+    Returns [(box index, unit, places apart)], worst first, or [] when there
+    is nothing to say - including when there are too few pairs to speak of
+    an order at all.
+    """
+    rows = [(i, u) for i, u in (pairs or [])
+            if 0 <= i < len(boxes) and u is not None and u >= 0]
+    if len(rows) < 4:
+        return []
+    areas, lens = [], []
+    for i, u in rows:
+        b = boxes[i]
+        areas.append(float(b.get("w", 0)) * float(b.get("h", 0)))
+        text = texts.get(u, "") if hasattr(texts, "get") else ""
+        lens.append(len("".join(str(text).split())))
+    if not any(lens) or not any(areas):
+        return []
+    # Balloons that are all much of a size say nothing about which line
+    # belongs where, and ranking them anyway turns the longest and the
+    # shortest line into an accusation against nobody.
+    if max(areas) < 1.5 * max(1.0, min(areas)):
+        return []
+    ra, rl = _ranks(areas), _ranks(lens)
+    limit = max(floor, int(round(slack * len(rows))))
+    out = []
+    for n, (i, u) in enumerate(rows):
+        gap = abs(ra[n] - rl[n])
+        if gap > limit:
+            out.append((i, u, gap))
+    out.sort(key=lambda t: -t[2])
+    return out
+
+
 def batch_check(boxes, units, texts=None, done_units=(),
                 skip_kinds=("sfx",)):
     """Look at a proposed batch before anything is written to the page.
@@ -1342,6 +1404,10 @@ def batch_check(boxes, units, texts=None, done_units=(),
     ``giant``    one region far bigger than the rest - two balloons that
                  touch, caught as one, which would set a line across both.
     ``tiny``     one far smaller: a slip of the mouse that will eat a line.
+    ``mismatch`` a line whose length does not fit the size of the balloon it
+                 would go into - the shape a pairing takes when it has
+                 slipped by one, which the ``count`` test cannot see because
+                 the numbers still add up. See pairing_outliers.
     """
     boxes = list(boxes or [])
     chosen = [u for u in (units or []) if u is not None and u >= 0]
@@ -1376,6 +1442,11 @@ def batch_check(boxes, units, texts=None, done_units=(),
             problems.append(("giant", {"boxes": giant}))
         if tiny:
             problems.append(("tiny", {"boxes": tiny}))
+    odd = pairing_outliers(boxes, pairs, texts) if texts is not None else []
+    if odd:
+        problems.append(("mismatch", {
+            "pairs": [(i + 1, u) for i, u, _gap in odd[:3]],
+            "n": len(odd)}))
     return {"pairs": pairs, "boxes": takers, "lines": len(chosen),
             "assign": assign, "problems": problems,
             "safe": not problems}

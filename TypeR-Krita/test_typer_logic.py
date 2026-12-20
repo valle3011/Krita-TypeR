@@ -1108,6 +1108,53 @@ _PX_U16 = bytes([0x11, 0x11, 0x20, 0x20, 0x33, 0x33, 0xFF, 0xFF,
 _GRAY_U8 = bytes([0x55, 0xAA])                      # grayscale: value, alpha
 _GRAY_U16 = bytes([0x55, 0x55, 0xAA, 0xAA, 0x40, 0x40, 0xFF, 0xFF])
 
+# --- a long line in a small balloon ---------------------------------------
+# The count test cannot see a pairing that has slipped by one: the numbers
+# still add up and every pair looks plausible on its own. Length against
+# balloon size can, as an ORDER over the page rather than a rule per pair.
+def _bx_len(i, size):
+    return {"x": i * 500, "y": 0, "w": size, "h": size, "kind": "bubble"}
+
+
+_BOXES_L = [_bx_len(0, 100), _bx_len(1, 200), _bx_len(2, 300),
+            _bx_len(3, 400), _bx_len(4, 500)]
+_TEXTS_L = {0: "oh", 1: "i see", 2: "that is quite a lot",
+            3: "this one is rather longer than the one before it",
+            4: "and this is the longest line on the whole of this page "
+               "by a wide margin indeed"}
+_RIGHT = [(0, 0), (1, 1), (2, 2), (3, 3), (4, 4)]
+check("length: a pairing that matches raises nothing",
+      BB.pairing_outliers(_BOXES_L, _RIGHT, _TEXTS_L) == [])
+# shifted by one: the longest line lands in the smallest balloon
+_SHIFTED = [(0, 4), (1, 0), (2, 1), (3, 2), (4, 3)]
+_odd = BB.pairing_outliers(_BOXES_L, _SHIFTED, _TEXTS_L)
+check("length: a pairing shifted by one is reported", bool(_odd))
+check("...with the worst offender first, as (box, line, places apart)",
+      _odd[0][0] == 0 and _odd[0][1] == 4 and _odd[0][2] >= 3)
+# one roomy balloon with two words in it is not an accusation
+_ODDONE = dict(_TEXTS_L)
+_ODDONE[4] = "hm"
+_ODDONE[0] = "and this is the longest line on the whole of this page"
+check("length: one balloon out of step is tolerated",
+      len(BB.pairing_outliers(_BOXES_L, _RIGHT, _ODDONE)) <= 2)
+# too few pairs to speak of an order at all
+check("length: under four pairs it says nothing",
+      BB.pairing_outliers(_BOXES_L[:3], _RIGHT[:3], _TEXTS_L) == [])
+check("length: no text, nothing to say",
+      BB.pairing_outliers(_BOXES_L, _RIGHT, {}) == [])
+# and it reaches the pre-flight report
+_chk = BB.batch_check(_BOXES_L, [4, 0, 1, 2, 3], texts=_TEXTS_L)
+check("length: batch_check carries it as its own problem",
+      any(c == "mismatch" for c, _d in _chk["problems"]))
+check("...and a page that matches stays safe",
+      not any(c == "mismatch" for c, _d
+              in BB.batch_check(_BOXES_L, [0, 1, 2, 3, 4],
+                                texts=_TEXTS_L)["problems"]))
+# ties must not accuse each other
+_SAME = [_bx_len(i, 300) for i in range(5)]
+check("length: balloons of the same size are never an outlier",
+      BB.pairing_outliers(_SAME, _RIGHT, _TEXTS_L) == [])
+
 # --- the finds the detector was unsure about -------------------------------
 # One balloon too many shifts every line after it, so the count is what a
 # batch run lives or dies by. These two say which finds are shaky.

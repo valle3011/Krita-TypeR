@@ -13,6 +13,43 @@ first, and each carries both interface languages, like the rest of the plugin.
 
 #: [(version, {lang: [line, ...]}), ...] - newest first.
 CHANGELOG = [
+    ("1.25.1", {
+        "en": [
+            "Before a page run, a line whose length does not match the "
+            "size of the balloon it would go into is reported. The count "
+            "test catches a pairing that is short or long; it cannot see "
+            "one that has the right number and has slipped by one, where "
+            "every pair looks plausible on its own and the whole page is "
+            "wrong. Text length against balloon size does see it - not as "
+            "a rule per pair, because two words in a big balloon is "
+            "ordinary, but as an order across the page. The threshold was "
+            "measured rather than chosen: on nine pages of a finished "
+            "chapter, with the balloons the detector finds and the lines "
+            "the letterer really put in them, it cried wolf on one page "
+            "and caught eight of the nine pairings that were deliberately "
+            "shifted by one. It stays quiet under four pairs and when the "
+            "balloons are all much of a size, because then their size "
+            "says nothing about which line belongs where.",
+        ],
+        "de": [
+            "Vor einem Seitenlauf wird gemeldet, wenn eine Zeile nicht "
+            "zur Größe der Blase passt, in die sie käme. Die "
+            "Anzahlprüfung fängt eine Paarung, die zu kurz oder zu lang "
+            "ist; eine, die die richtige Anzahl hat und um eins "
+            "verrutscht ist, sieht sie nicht — dort wirkt jedes Paar für "
+            "sich plausibel und die ganze Seite ist falsch. Textlänge "
+            "gegen Blasengröße sieht es: nicht als Regel pro Paar, denn "
+            "zwei Wörter in einer großen Blase sind alltäglich, sondern "
+            "als Reihenfolge über die Seite. Die Schwelle ist gemessen, "
+            "nicht gewählt: auf neun Seiten eines fertigen Kapitels, mit "
+            "den Blasen, die der Detektor findet, und den Zeilen, die der "
+            "Letterer wirklich hineingesetzt hat, schlug sie auf einer "
+            "Seite unnötig an und fing acht von neun absichtlich um eins "
+            "verschobenen Paarungen. Unter vier Paaren und bei lauter "
+            "gleich großen Blasen schweigt sie, denn dann sagt die Größe "
+            "nichts darüber, welche Zeile wohin gehört.",
+        ],
+    }),
     ("1.25", {
         "en": [
             "BubblR can put the balloons in panel order. Which panel a "

@@ -92,6 +92,10 @@ _FALLBACK = {
     "bw_p_giant": "One mark is far bigger than the rest - two balloons "
                   "caught as one?",
     "bw_p_tiny": "One mark is far smaller than the rest - a slip?",
+    "bw_p_mismatch": ("{k} line(s) do not match the size of the balloon "
+                      "they would go into - a long line in a small balloon "
+                      "is what a pairing looks like when it has slipped by "
+                      "one. The count alone cannot see that."),
     "bw_done_mark": "done",
 }
 
@@ -103,6 +107,7 @@ _PROBLEM_KEY = {
     "overlap": "bw_p_overlap",
     "giant": "bw_p_giant",
     "tiny": "bw_p_tiny",
+    "mismatch": "bw_p_mismatch",
 }
 
 
@@ -725,6 +730,8 @@ class BatchWindow(QDialog):
                 items = detail.get("units")
                 if items is None:
                     items = detail.get("boxes")
+                if items is None and detail.get("n"):
+                    items = [None] * int(detail["n"])
                 k = len(items) if isinstance(items, (list, tuple)) else 1
                 out.append(self.t(key).format(
                     n=res["boxes"], m=res["lines"], k=k))
