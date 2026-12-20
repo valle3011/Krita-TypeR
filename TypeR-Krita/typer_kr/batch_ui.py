@@ -478,6 +478,14 @@ class BatchWindow(QDialog):
         row.addStretch(1)
         self.close_btn = QPushButton(self.t("bw_close"))
         self.close_btn.clicked.connect(self.reject)
+        # only when the several-pages switch is on: the window is otherwise
+        # about the page in front of you, and that is the recommendation
+        self.next_page_btn = QPushButton(self.t("bw_next_page"))
+        self.next_page_btn.setToolTip(self.t("bw_next_page_tip"))
+        self.next_page_btn.clicked.connect(self._on_next_page)
+        self.next_page_btn.setVisible(
+            bool(self._call("multi_page", default=False)))
+        row.addWidget(self.next_page_btn)
         row.addWidget(self.close_btn)
         self.insert_btn = QPushButton(self.t("bw_insert"))
         self.insert_btn.setDefault(True)
@@ -553,6 +561,20 @@ class BatchWindow(QDialog):
         self._refresh_verdict()
 
     # -- reading the world -----------------------------------------------
+    def _on_next_page(self):
+        """Open the following page and start over on it."""
+        res = self._call("next_page") or {}
+        if res.get("error"):
+            self.hint.setText(res["error"])
+            return
+        if not res.get("name"):
+            return
+        self._boxes = []
+        self._order = []
+        self._call("forget_marks")
+        self.reload()
+        self.hint.setText(self.t("st_bw_moved").format(name=res["name"]))
+
     def reload(self, keep_page=False):
         """Read the document, the script and the selection again."""
         name = self._call("page_name", default="") or ""

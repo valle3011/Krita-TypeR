@@ -1108,6 +1108,31 @@ _PX_U16 = bytes([0x11, 0x11, 0x20, 0x20, 0x33, 0x33, 0xFF, 0xFF,
 _GRAY_U8 = bytes([0x55, 0xAA])                      # grayscale: value, alpha
 _GRAY_U16 = bytes([0x55, 0x55, 0xAA, 0xAA, 0x40, 0x40, 0xFF, 0xFF])
 
+# --- the finds the detector was unsure about -------------------------------
+# One balloon too many shifts every line after it, so the count is what a
+# batch run lives or dies by. These two say which finds are shaky.
+_W = [{"x": 0, "y": 0, "w": 10, "h": 10, "score": 0.92},
+      {"x": 20, "y": 0, "w": 10, "h": 10, "score": 0.41},
+      {"x": 40, "y": 0, "w": 10, "h": 10, "score": 0.70},
+      {"x": 60, "y": 0, "w": 10, "h": 10}]          # drawn by hand: no score
+check("weak: the ones below the threshold, by index",
+      BB.weak_boxes(_W, 0.7) == [1])
+check("weak: a find exactly at the threshold stays",
+      BB.weak_boxes(_W, 0.70) == [1])
+check("weak: a box with no score is never weak - it is not the "
+      "detector's opinion",
+      3 not in BB.weak_boxes(_W, 0.99))
+check("weak: a threshold of zero leaves everything alone",
+      BB.weak_boxes(_W, 0.0) == [])
+_kept, _gone = BB.drop_weak(_W, 0.75)
+check("weak: dropping gives back what is left and how many went",
+      _gone == 2 and len(_kept) == 2
+      and [b["x"] for b in _kept] == [0, 60])
+check("weak: dropping nothing keeps the list as it was",
+      BB.drop_weak(_W, 0.0) == (_W, 0))
+check("weak: an empty page is not an error",
+      BB.drop_weak([], 0.5) == ([], 0) and BB.weak_boxes(None, 0.5) == [])
+
 # --- a mark that was thrown away ------------------------------------------
 # The region stays inside the document's selection, so the watcher finds it
 # again; what makes it stay gone is remembering that it was dropped. Matching
@@ -1157,26 +1182,37 @@ check("grow: it never comes back smaller than it went in",
 # the cap: with limit 0 nothing may move
 check("grow: a limit of zero leaves the box alone",
       BB.grow_to_blob(bytes(_gpage), _GW, _GH, _tight, limit=0.0) == _tight)
-# white that runs off to the page edge must not drag the box with it
+# White that runs off into the page must not drag the box with it. A scan
+# line that never meets anything dark did not find this balloon's edge - it
+# walked out of the balloon - so it must not count as "grow this far". On a
+# raw page, where there is white paper around the balloons, counting it was
+# what made a box swallow up to 2.75x its own size.
 _open_page = bytearray(b"\xff" * (_GW * _GH))      # white everywhere
 _open = BB.grow_to_blob(bytes(_open_page), _GW, _GH, _tight, limit=0.5)
-check("grow: on an all-white page it stops at its own limit, not at the page",
-      _open[2] <= _tight[2] * 2.1 and _open[3] <= _tight[3] * 2.1)
+check("grow: with no edge anywhere the box does not move at all",
+      _open == _tight)
+# ...while a balloon that is open on ONE side still grows on the others
+_half = bytearray(b"\x10" * (_GW * _GH))
+for _y in range(40, 160):
+    for _x in range(40, _GW):                      # open to the right
+        _half[_y * _GW + _x] = 255
+_h_grown = BB.grow_to_blob(bytes(_half), _GW, _GH, (70, 70, 60, 60))
+check("grow: it still finds the edges that are there",
+      _h_grown[0] <= 44 and _h_grown[1] <= 44)
+check("...and leaves the open side where it was",
+      _h_grown[0] + _h_grown[2] <= 70 + 60 + 2)
 # a neighbouring balloon is a wall: two boxes stacked with white between them
 _stack = bytearray(b"\x10" * (_GW * _GH))
-for _y in range(20, 95):
+# two balloons with white between them, and the lower one's far edge close
+# enough that a scan line from the upper box reaches it: without the fence
+# the upper box grows straight through its neighbour
+for _y in range(20, 140):
     for _x in range(60, 140):
-        _stack[_y * _GW + _x] = 255                # upper balloon
-for _y in range(105, 180):
-    for _x in range(60, 140):
-        _stack[_y * _GW + _x] = 255                # lower balloon
-for _y in range(95, 105):
-    for _x in range(60, 140):
-        _stack[_y * _GW + _x] = 255                # white gap between them
+        _stack[_y * _GW + _x] = 255
 # the upper box is tall enough that its own limit would carry it past the
 # lower balloon - so the fence, not the limit, is what stops it
 _upper = (80, 50, 40, 60)
-_lower = (80, 120, 40, 50)
+_lower = (80, 115, 40, 20)
 _up_grown = BB.grow_to_blob(bytes(_stack), _GW, _GH, _upper,
                             others=[_upper, _lower])
 check("grow: a box stops before the balloon below it",
@@ -1884,6 +1920,37 @@ try:
     check("malformed detect JSON raises", False)
 except AB.AIRunError:
     check("malformed detect JSON raises", True)
+
+# --- is the panel model here? ---------------------------------------------
+# Panel order is the default because it puts 92 % of the balloons in the
+# letterer's own sequence against 80 % without - but the model is 2 GB and a
+# detection must never be the thing that starts that download. So the check
+# is three file lookups and no subprocess, and a machine without any part of
+# it simply orders the old way.
+import io as _io_m
+import os as _os_m
+
+_mroot = _tempfile.mkdtemp()
+_ai = _os_m.path.join(_mroot, "ai")
+_os_m.makedirs(_os_m.path.join(_ai, ".venv", "Lib", "site-packages"))
+_hf = _os_m.path.join(_mroot, "hf")
+AB._HF_HOME = _hf
+
+check("no ai folder at all: not ready", not AB.magi_ready(""))
+check("an ai folder without panels.py: not ready", not AB.magi_ready(_ai))
+_io_m.open(_os_m.path.join(_ai, "panels.py"), "w").write("x")
+check("...with the script but no library: still not ready",
+      not AB.magi_ready(_ai))
+_os_m.makedirs(_os_m.path.join(_ai, ".venv", "Lib", "site-packages",
+                               "transformers"))
+check("...with the library but nothing downloaded: still not ready",
+      not AB.magi_ready(_ai))
+_hub = _os_m.path.join(_hf, "hub", AB.MAGI_DIR)
+_os_m.makedirs(_hub)
+check("...and an empty cache folder does not count either",
+      not AB.magi_ready(_ai))
+_io_m.open(_os_m.path.join(_hub, "blob"), "w").write("x")
+check("script, library and model: ready", AB.magi_ready(_ai))
 
 _lbl = AB.make_yolo_label(
     [{"x": 100, "y": 100, "w": 200, "h": 100, "kind": "bubble"},

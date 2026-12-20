@@ -1107,18 +1107,57 @@ if imported:
             def combo(self):
                 return self._c
 
+        _real_confirm = _th._confirm
         _th._on_builtin_key_recorded("open_font_search", _Field("Ctrl+M"))
         check("a new combination is taken and kept",
               _th._builtin_keys["open_font_search"] == "Ctrl+M")
         check("...and the list shows it",
               _th.keys_table.cellWidget(0, 0).combo() == "Ctrl+M")
+        # A key somebody already has is a question, not a refusal and not a
+        # theft: it says what has it and where, and the answer decides.
+        _asked = []
+        _th._confirm = lambda title, text: (_asked.append((title, text)),
+                                            _answer[0])[1]
+        _answer = [False]
         _th._on_builtin_key_recorded("open_font_search", _Field("A"))
-        check("a combination a preset already owns is refused",
-              _th._builtin_keys["open_font_search"] == "Ctrl+M")
-        check("...and the refusal says who has it",
-              "Denji" in _th.status.text() or "Denji"
-              in _th._tr("keys_taken").format(key="A", what="Denji",
-                                              where="x"))
+        check("a key a preset already owns asks instead of refusing",
+              len(_asked) == 1)
+        check("...and the question says what has it and where",
+              "Denji" in _asked[0][1] and "Chainsaw Man" in _asked[0][1])
+        check("...and saying no leaves both bindings alone",
+              _th._builtin_keys["open_font_search"] == "Ctrl+M"
+              and _th._keybinds["Chainsaw Man"].get("A") is not None)
+        _answer[0] = True
+        _th._on_builtin_key_recorded("open_font_search", _Field("A"))
+        check("...while saying yes gives the key to the new one",
+              _th._builtin_keys["open_font_search"] == "A")
+        check("...and takes it off the one that had it",
+              _th._keybinds["Chainsaw Man"].get("A") is None)
+        # put the fixture back for what comes after
+        _th._keybinds["Chainsaw Man"]["A"] = ["Denji", "Normal"]
+        _th._builtin_keys["open_font_search"] = "Ctrl+M"
+        # one of TypeR's own keys is checked too when a PRESET is bound -
+        # it would otherwise swallow the key before the preset ever saw it
+        _asked[:] = []
+        _answer[0] = False
+        _conflict = _th.key_owner("Ctrl+M")
+        check("the owner lookup finds one of TypeR's own keys",
+              _conflict and _conflict["kind"] == "builtin")
+        check("...and reports what it does, not just that it is taken",
+              _conflict["what"] and _conflict["where"])
+        # the same key in ANOTHER manga is not a clash: that is the point of
+        # preset keys belonging to a series
+        _th._keybinds.setdefault("Chainsaw Man", {})["Q"] = ["Denji", "Normal"]
+        _th._keybinds.setdefault("Berserk", {})["Q"] = ["Guts", "Normal"]
+        check("the same key in another manga is not reported as a clash",
+              _th.key_owner("Q", manga="Berserk",
+                            skip_preset=("Guts", "Normal")) is None)
+        check("...but the same key twice in ONE manga is",
+              (_th.key_owner("Q", manga="Berserk") or {}).get("kind")
+              == "preset")
+        _th._keybinds["Chainsaw Man"].pop("Q", None)
+        _th._keybinds["Berserk"].pop("Q", None)
+        _th._confirm = _real_confirm
         _th._on_builtin_key_recorded("open_font_search", _Field(""))
         check("an empty recording changes nothing",
               _th._builtin_keys["open_font_search"] == "Ctrl+M")
@@ -2585,6 +2624,46 @@ if imported:
         check("applying a shape continues the run to the next bubble",
               _bd._bp_run is not None and _bd._bp_run["done"] == 1
               and _bd._bp_run["units"] == [0])
+        # What the run did, per balloon. "11 placed, 1 skipped" does not
+        # say WHICH, and the sizes are where looking pays: the median is
+        # the letterer's own, about half land within a tenth of it.
+        _bd._bp_result = {0: {"px": 40}, 1: {"why": "nofit"},
+                          2: {"px": 38}, 3: {"px": 42}, 4: {"px": 12}}
+        _bd._bp_mark_odd_sizes()
+        check("a size far from the page's median is marked",
+              _bd._bp_result[4].get("odd") is True)
+        check("...and the ones that agree with the page are not",
+              not _bd._bp_result[0].get("odd")
+              and not _bd._bp_result[2].get("odd"))
+        check("a skipped balloon keeps its reason, not a size",
+              _bd._bp_result[1].get("why") == "nofit"
+              and not _bd._bp_result[1].get("px"))
+        _few = {0: {"px": 40}, 1: {"px": 12}}
+        _bd._bp_result = _few
+        _bd._bp_mark_odd_sizes()
+        check("with too few sizes nothing is called odd - there is no "
+              "page to compare against yet",
+              not any(r.get("odd") for r in _bd._bp_result.values()))
+        # and the column shows it
+        _bd._bp_boxes = [{"x": 0, "y": 0, "w": 50, "h": 40, "kind": "bubble"},
+                         {"x": 60, "y": 0, "w": 50, "h": 40, "kind": "bubble"}]
+        _bd._bp_assign = [-1, -1]
+        _bd._bp_style = [{}, {}]
+        _bd._bp_result = {0: {"px": 40}, 1: {"why": "nofit"}}
+        _bd._bp_batch_refresh()
+        _t = _bd.bp_batch_table
+        check("the table has a column for the run",
+              _t.columnCount() == 6)
+        check("...with the size a balloon was set at",
+              "40" in (_t.item(0, 5).text() if _t.item(0, 5) else ""))
+        check("...and why one was left out",
+              _t.item(1, 5) is not None
+              and _t.item(1, 5).text() == _bd._tr("bp_res_nofit"))
+        _bd._bp_result = {}
+        _bd._bp_batch_refresh()
+        check("with no run behind it the column is empty, not stale",
+              (_t.item(0, 5).text() if _t.item(0, 5) else "") == "")
+
         # Stop leaves what is placed on the page
         _bd.on_bp_batch_stop()
         check("stopping ends the run and keeps what was placed",
@@ -2628,6 +2707,9 @@ if imported:
         _kd._group = "Serie"
         _kd._char = "Hizashi"
         _kd._keybinds = {}
+        # a taken key now ASKS, and headless there is nobody to ask: answer
+        # yes, which is what every binding in this suite means to do
+        _kd._confirm = lambda *_a: True
         _kd.show()                  # the hook ignores keys for a closed docker
         _kd._refresh_chars_combo(select="Hizashi")
         _kd._refresh_presets_combo(select="Normal Talk")
@@ -4416,6 +4498,71 @@ if imported:
         check("...and a style per pair, empty while simple mode is on",
               _got[0][1] == [{}, {}])
 
+        # Several pages: off by default, and the button is not even there.
+        _bw_one = _BW(None, _bd._tr, _bsrc)
+        # isVisible() is False for every widget of a window nobody showed,
+        # so ask whether it was hidden on purpose
+        check("without the switch the window has no next-page button",
+              _bw_one.next_page_btn.isHidden())
+        _nxt = [{"name": "page_010.png.kra"}]
+        _bsrc_mp = dict(_bsrc)
+        _bsrc_mp["multi_page"] = lambda: True
+        _bsrc_mp["next_page"] = lambda: _nxt[0]
+        _forgot = []
+        _bsrc_mp["forget_marks"] = lambda: _forgot.append(1)
+        _bw_mp = _BW(None, _bd._tr, _bsrc_mp)
+        check("with the switch on it is there",
+              not _bw_mp.next_page_btn.isHidden())
+        _bw_mp._on_next_page()
+        check("moving on says which page it landed on",
+              "page_010" in _bw_mp.hint.text())
+        check("...and the marks of the page before are let go",
+              bool(_forgot))
+        # a page with unsaved changes stops the move and says why
+        _nxt[0] = {"error": "save first"}
+        _bw_mp._on_next_page()
+        check("an unsaved page stops the move, with the reason",
+              _bw_mp.hint.text() == "save first")
+
+        # the docker's end: the next file in page order, and no guessing
+        import os as _os_p
+        _pdir = _tempfile.mkdtemp()
+        for _n in ("page_002.kra", "page_010.kra", "page_003.kra",
+                   "notes.txt"):
+            with open(_os_p.path.join(_pdir, _n), "w") as _fh:
+                _fh.write("x")
+        _real_batch_doc = _bd._batch_doc
+
+        class _FD2(object):
+            def __init__(self, name):
+                self._n = name
+                self.mod = False
+
+            def fileName(self):
+                return _os_p.path.join(_pdir, self._n)
+
+            def modified(self):
+                return self.mod
+
+        _doc2 = _FD2("page_002.kra")
+        _bd._batch_doc = lambda: _doc2
+        _files, _cur = _bd._batch_page_files()
+        check("the folder is read in page order, 2 before 3 before 10",
+              [_os_p.path.basename(f) for f in _files]
+              == ["page_002.kra", "page_003.kra", "page_010.kra"])
+        check("...and a file of another kind is left out",
+              all(not f.endswith(".txt") for f in _files))
+        _doc2.mod = True
+        check("an unsaved page is refused before anything is opened",
+              (_bd._batch_next_page() or {}).get("error"))
+        _doc2.mod = False
+        _doc3 = _FD2("page_010.kra")
+        _bd._batch_doc = lambda: _doc3
+        check("the last page says so instead of wrapping around",
+              (_bd._batch_next_page() or {}).get("error")
+              == _bd._tr("st_bw_last_page"))
+        _bd._batch_doc = _real_batch_doc
+
         # The run's own size range. The Style tab's size field is about the
         # line being typed and must not reach into a page run.
         _cap = [(11, 42)]
@@ -4617,6 +4764,33 @@ if imported:
         _bd._batch_forget_marks()
         check("starting over is how they are cleared on purpose",
               _bd._mark_seen == [])
+
+        # Throwing the shaky finds out, all at once. The button is the
+        # answer to the count problem a batch run has: a person decides how
+        # many balloons there are, and this makes deciding one click.
+        _bd._bp_boxes = [{"x": 10, "y": 10, "w": 40, "h": 30,
+                          "kind": "bubble", "score": 0.95},
+                         {"x": 80, "y": 10, "w": 40, "h": 30,
+                          "kind": "bubble", "score": 0.44},
+                         {"x": 150, "y": 10, "w": 40, "h": 30,
+                          "kind": "bubble", "score": 0.80}]
+        _bd.bp_cull_spin.setValue(70)
+        _bd.on_bp_cull()
+        check("the weak find goes and the others stay",
+              [b["score"] for b in _bd._bp_boxes] == [0.95, 0.80])
+        check("...and the status says how many went and how many are left",
+              "2" in _bd.status.text())
+        _before = list(_bd._bp_boxes)
+        _bd.on_bp_cull()
+        check("pressing it again with nothing weak changes nothing",
+              _bd._bp_boxes == _before)
+        _bd.bp_cull_spin.setValue(90)
+        check("moving the threshold tells the overlays what is dashed now",
+              all(abs(ov._weak_at - 0.9) < 1e-9 for ov in _bd._bp_overlays))
+        _bd.on_bp_cull()
+        check("...and at 90 % only the surest find is left",
+              [b["score"] for b in _bd._bp_boxes] == [0.95])
+        _bd._bp_boxes = []
 
         # Throwing a mark away has to stick. The region is still inside the
         # document's selection, so the next thing that changes the selection

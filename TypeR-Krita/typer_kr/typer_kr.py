@@ -95,7 +95,7 @@ from . import ai_backend as AB
 # Human-facing version number for this build (bump on releases).
 # Version scheme: a real feature update bumps the minor (1.7 → 1.8 → 1.9 →
 # 1.10 …); a pure bug-fix release bumps a third patch number (1.8 → 1.8.1 …).
-VERSION = "1.24.2"
+VERSION = "1.25"
 
 # BubblR (the AI bubble-detection tab) is still experimental and depends on the
 # external BubblR-AI model. It is LOCKED OFF in public releases: the tab is
@@ -677,6 +677,33 @@ LANG = {
         "keys_reset_btn": "Default keys",
         "keys_bound": "{key} is bound.",
         "keys_taken": "{key} already belongs to \u201c{what}\u201d ({where}).",
+        "bp_cull": "Weak ones out",
+        "bp_cull_tip": ("Throw out every find the detector was less sure "
+                        "about than this. They are drawn with a dashed "
+                        "border. One balloon too many shifts every line "
+                        "after it, so the count is worth a look before a "
+                        "run: measured on a finished chapter, a run that "
+                        "takes every find pairs 22 %% of the lines with the "
+                        "right balloon, and the sequence is not what is "
+                        "wrong with it."),
+        "st_bp_culled": "{n} weak find(s) out, {left} left.",
+        "st_bp_cull_none": "Nothing below {pct} %% - all {left} stay.",
+        "bp_panel_auto": "Order by panels",
+        "bp_panel_auto_tip": ("After a detection, put the balloons in panel "
+                              "order instead of plain reading order - 92 %% "
+                              "of them land in the sequence the letterer "
+                              "used, against 80 %% without. It costs about "
+                              "50 seconds a page, because the panel model is "
+                              "loaded afresh for every call and Krita waits "
+                              "for it. Off by default for that reason, and "
+                              "without the model installed it does nothing."),
+        "st_bp_panel_order": "Ordered by {n} panel(s).",
+        "keys_taken_title": "That key is taken",
+        "keys_taken_ask": ("{key} already belongs to \u201c{what}\u201d "
+                           "({where}).\n\nGive it to this one instead? "
+                           "The other one is left without a key."),
+        "keys_freed": ("{key} taken from \u201c{what}\u201d \u2013 it has "
+                       "no key now."),
         "keys_search_ph": "Search a key, a character or a preset\u2026",
         "keys_found": "{n} of {total} keys match.",
         "keys_free": "Nothing is bound to that \u2014 it is free.",
@@ -1504,8 +1531,34 @@ LANG = {
         "bp_batch_rect": "rect",
         "bp_batch_sfx": "SFX",
         "bp_batch_col_bubble": "Bubble",
+        "enable_multipage": "Batch across several pages",
+        "enable_multipage_tip": ("Adds a Next page button to the batch "
+                                 "window: it opens the following file and "
+                                 "carries the window over. A page run stays "
+                                 "the unit either way - measured on a "
+                                 "finished chapter, a run that fills every "
+                                 "balloon it is offered puts 22 %% of the "
+                                 "lines in the right one, so a chapter done "
+                                 "unattended is a chapter to check twice."),
+        "bw_next_page": "Next page",
+        "bw_next_page_tip": ("Open the following page and start again on it. "
+                             "Nothing is saved for you."),
+        "st_bw_unsaved": "Save this page first - it has unsaved changes.",
+        "st_bw_last_page": "This is the last page in the folder.",
+        "st_bw_moved": "Now on {name}.",
         "bp_batch_col_line": "Line",
         "bp_batch_col_text": "Text",
+        "bp_batch_col_result": "Run",
+        "bp_res_placed": "{px} px",
+        "bp_res_odd": "{px} px \u2013 off the page's size",
+        "bp_res_nofit": "left out: does not fit",
+        "bp_res_nosel": "left out: the box could not be selected",
+        "bp_res_failed": "left out: the insert failed",
+        "bp_res_tip": ("What the last run did with this balloon. A size far "
+                       "from the rest of the page is marked: the median size "
+                       "the fitter picks is the one a letterer picks, but "
+                       "only about half land within a tenth of it, so the "
+                       "outliers are where looking pays."),
         "bp_batch_confirm_title": "Fill bubbles",
         "bp_batch_confirm": ("Place {n} line(s) into their bubbles now? "
                              "Each one gets the shape TextShapR recommends. "
@@ -1874,6 +1927,34 @@ LANG = {
         "keys_reset_btn": "Standardtasten",
         "keys_bound": "{key} ist belegt.",
         "keys_taken": "{key} geh\u00f6rt schon zu \u201e{what}\u201c ({where}).",
+        "bp_cull": "Schwache raus",
+        "bp_cull_tip": ("Wirft jeden Fund raus, bei dem der Detektor "
+                        "unsicherer war als das. Die sind gestrichelt "
+                        "gezeichnet. Eine Blase zu viel verschiebt jede "
+                        "Zeile danach, die Anzahl lohnt vor einem Lauf also "
+                        "einen Blick: an einem fertigen Kapitel gemessen "
+                        "paart ein Lauf, der jeden Fund nimmt, 22 %% der "
+                        "Zeilen mit der richtigen Blase \u2013 und die "
+                        "Reihenfolge ist nicht das Problem dabei."),
+        "st_bp_culled": "{n} schwache Funde raus, {left} bleiben.",
+        "st_bp_cull_none": "Nichts unter {pct} %% \u2013 alle {left} bleiben.",
+        "bp_panel_auto": "Nach Panels ordnen",
+        "bp_panel_auto_tip": ("Die Blasen nach einer Erkennung in "
+                              "Panel-Reihenfolge bringen statt in reine "
+                              "Leserichtung \u2013 92 %% landen in der "
+                              "Reihenfolge, die der Letterer benutzt hat, "
+                              "gegen 80 %% ohne. Kostet rund 50 Sekunden pro "
+                              "Seite, weil das Panel-Modell bei jedem Aufruf "
+                              "neu geladen wird und Krita darauf wartet. "
+                              "Deshalb standardm\u00e4\u00dfig aus; ohne "
+                              "installiertes Modell passiert ohnehin nichts."),
+        "st_bp_panel_order": "Nach {n} Panel(s) geordnet.",
+        "keys_taken_title": "Taste ist vergeben",
+        "keys_taken_ask": ("{key} geh\u00f6rt schon zu \u201e{what}\u201c "
+                           "({where}).\n\nStattdessen hierhin geben? "
+                           "Das andere steht dann ohne Taste da."),
+        "keys_freed": ("{key} von \u201e{what}\u201c genommen \u2013 es hat "
+                       "jetzt keine Taste mehr."),
         "keys_search_ph": "Taste, Charakter oder Preset suchen\u2026",
         "keys_found": "{n} von {total} Tasten passen.",
         "keys_free": "Darauf liegt nichts \u2014 die Taste ist frei.",
@@ -2856,8 +2937,40 @@ LANG = {
         "bp_batch_rect": "eckig",
         "bp_batch_sfx": "SFX",
         "bp_batch_col_bubble": "Bubble",
+        "enable_multipage": "Batch \u00fcber mehrere Seiten",
+        "enable_multipage_tip": ("Gibt dem Batch-Fenster einen Knopf "
+                                 "\u201eN\u00e4chste Seite\u201c: er "
+                                 "\u00f6ffnet die folgende Datei und nimmt "
+                                 "das Fenster mit. Die Einheit bleibt so "
+                                 "oder so die Seite \u2013 an einem fertigen "
+                                 "Kapitel gemessen setzt ein Lauf, der jede "
+                                 "angebotene Blase f\u00fcllt, 22 %% der "
+                                 "Zeilen in die richtige; ein unbeaufsichtigt "
+                                 "gesetztes Kapitel ist eines zum "
+                                 "Nachpr\u00fcfen."),
+        "bw_next_page": "N\u00e4chste Seite",
+        "bw_next_page_tip": ("\u00d6ffnet die folgende Seite und f\u00e4ngt "
+                             "dort von vorn an. Gespeichert wird nichts "
+                             "f\u00fcr dich."),
+        "st_bw_unsaved": ("Erst diese Seite speichern \u2013 sie hat "
+                          "ungesicherte \u00c4nderungen."),
+        "st_bw_last_page": "Das ist die letzte Seite im Ordner.",
+        "st_bw_moved": "Jetzt auf {name}.",
         "bp_batch_col_line": "Zeile",
         "bp_batch_col_text": "Text",
+        "bp_batch_col_result": "Lauf",
+        "bp_res_placed": "{px} px",
+        "bp_res_odd": "{px} px \u2013 f\u00e4llt aus der Seite",
+        "bp_res_nofit": "ausgelassen: passt nicht",
+        "bp_res_nosel": "ausgelassen: Auswahl ging nicht",
+        "bp_res_failed": "ausgelassen: Einf\u00fcgen schlug fehl",
+        "bp_res_tip": ("Was der letzte Lauf mit dieser Blase gemacht hat. "
+                       "Eine Gr\u00f6\u00dfe, die weit von der \u00fcbrigen "
+                       "Seite abweicht, ist markiert: im Median trifft der "
+                       "Fitter die Gr\u00f6\u00dfe des Letterers, aber nur "
+                       "etwa die H\u00e4lfte landet innerhalb eines Zehntels "
+                       "davon \u2013 die Ausrei\u00dfer sind es, bei denen "
+                       "Hinsehen lohnt."),
         "bp_batch_confirm_title": "Bubbles f\u00fcllen",
         "bp_batch_confirm": ("Jetzt {n} Zeile(n) in ihre Bubbles setzen? "
                              "Jede bekommt die von TextShapR empfohlene Form. "
@@ -4868,6 +4981,7 @@ class BubbleOverlay(QWidget):
         self._img = None
         self._doc_w = 1
         self._doc_h = 1
+        self._weak_at = 0.0        # below this a find is drawn dashed
         self._boxes = []
         self._pending = {}
         self._current = -1
@@ -4886,6 +5000,11 @@ class BubbleOverlay(QWidget):
         self._img = img
         self._doc_w = max(1, doc_w)
         self._doc_h = max(1, doc_h)
+        self.update()
+
+    def set_weak_at(self, frac):
+        """Finds below this score are drawn dashed (0 = nothing is)."""
+        self._weak_at = float(frac or 0.0)
         self.update()
 
     def set_boxes(self, boxes, pending=None, current=-1):
@@ -7470,6 +7589,7 @@ class TyperDocker(DockWidget):
         self._bp_last_units = []   # units the last batch wrote (for its undo)
         self._bp_style = []        # per box: {'font','preset'} or {} (opt-in)
         self._bp_overlays = []     # every page view (BubblR tab + Batch tab)
+        self._bp_result = {}       # box index -> what the last run did
         self._bp_mode_btns = {}    # click mode -> its buttons in every tab
         self._bp_page_thumb = None # (img, doc_w, doc_h) last shown, for new views
 
@@ -7878,6 +7998,13 @@ class TyperDocker(DockWidget):
             app.readSetting("typer_kr", "enableBatch", "false") == "true")
         self.enable_batch_chk.toggled.connect(self._on_enable_batch)
         exp_lay.addWidget(self.enable_batch_chk)
+        self.enable_multipage_chk = QCheckBox()
+        self.enable_multipage_chk.setChecked(
+            app.readSetting("typer_kr", "batchMultiPage", "false") == "true")
+        self.enable_multipage_chk.toggled.connect(
+            lambda on: Krita.instance().writeSetting(
+                "typer_kr", "batchMultiPage", "true" if on else "false"))
+        exp_lay.addWidget(self.enable_multipage_chk)
         self.enable_shapr_chk = QCheckBox()
         self.enable_shapr_chk.setChecked(
             app.readSetting("typer_kr", "enableShapr", "true") == "true")
@@ -9770,6 +9897,8 @@ class TyperDocker(DockWidget):
         self._retranslate_panels()
         self.exp_toggle.setText("⚗ " + t("exp_section"))
         self.enable_bubblr_chk.setText(t("enable_bubblr"))
+        self.enable_multipage_chk.setText(t("enable_multipage"))
+        self.enable_multipage_chk.setToolTip(t("enable_multipage_tip"))
         self.enable_batch_chk.setText(t("enable_batch"))
         self.enable_batch_chk.setToolTip(t("enable_batch_tip"))
         self.enable_shapr_chk.setText(t("enable_shapr"))
@@ -9837,6 +9966,11 @@ class TyperDocker(DockWidget):
         self.bp_rtl_chk.setText(t("bp_rtl"))
         self.bp_rtl_chk.setToolTip(t("bp_rtl_tip"))
         self.bp_tile_chk.setText(t("bp_tile"))
+        self.bp_cull_btn.setText(t("bp_cull"))
+        self.bp_cull_btn.setToolTip(t("bp_cull_tip"))
+        self.bp_cull_spin.setToolTip(t("bp_cull_tip"))
+        self.bp_panels_chk.setText(t("bp_panel_auto"))
+        self.bp_panels_chk.setToolTip(t("bp_panel_auto_tip"))
         self.bp_tile_chk.setToolTip(t("bp_tile_tip"))
         self.bp_overlay.setToolTip(t("bp_overlay_tip"))
         self.bp_hint_lbl.setText(t("bp_hint"))
@@ -9896,7 +10030,7 @@ class TyperDocker(DockWidget):
         self.bp_batch_table.setHorizontalHeaderLabels(
             [t("bp_batch_col_bubble"), t("bp_batch_col_line"),
              t("bp_batch_col_text"), t("bp_batch_col_font"),
-             t("bp_batch_col_preset")])
+             t("bp_batch_col_preset"), t("bp_batch_col_result")])
         self._bp_batch_refresh()      # shape/SFX labels are translated too
         # re-label the page combo / status in the new language
         self._refresh_pages_combo()
@@ -12888,6 +13022,16 @@ class TyperDocker(DockWidget):
             if LP.keybind_for(self._keybinds, self._group, ch, name):
                 self.on_preset_key_clear()
             return
+        # Anything that already answers to this key: one of TypeR's own
+        # (which would eat the key before the preset ever saw it) or another
+        # preset of THIS manga. Another manga's preset is left alone.
+        owner = self.key_owner(key, skip_preset=(ch, name),
+                               manga=self._group)
+        if owner is not None:
+            if not self.ask_take_key(key, owner):
+                self._sync_preset_key_edit()
+                return
+            self.free_key(owner)
         taken = LP.keybind_target(self._keybinds, self._group, key)
         LP.set_keybind(self._keybinds, self._group, key, ch, name)
         self._save_keybinds()
@@ -13065,12 +13209,19 @@ class TyperDocker(DockWidget):
             pass
         self._refresh_keys_table()
 
-    def builtin_key_owner(self, combo, skip_method=None):
-        """Who already has this combination: ('typer'|manga, what), or None.
+    def key_owner(self, combo, skip_method=None, skip_preset=None,
+                  manga=None):
+        """Who already has `combo`, or None.
 
-        Checked across every manga, not just the open one: TypeR's own keys
-        are matched before the preset keys and in every series, so a clash
-        anywhere is a preset that would stop working.
+        Returns a dict: `kind` ("builtin" or "preset"), `what` it does,
+        `where` that is, and what it takes to free it - `method` for one of
+        TypeR's own keys, `manga` and `key` for a preset binding.
+
+        `skip_method` / `skip_preset` leave the binding being edited out of
+        the search, so re-recording the key a thing already has is not a
+        collision with itself. `manga` limits the preset search to one
+        series: a preset key belongs to its manga, and the same key in
+        another series is not a clash but the whole idea.
         """
         combo = (combo or "").strip()
         if not combo:
@@ -13079,13 +13230,43 @@ class TyperDocker(DockWidget):
             if bound == combo and method != skip_method:
                 label = next((k for (_c, m, k) in BUILTIN_KEYS
                               if m == method), method)
-                return ("typer", self._tr(label))
-        for manga, per in (self._keybinds or {}).items():
+                return {"kind": "builtin", "method": method,
+                        "what": self._tr(label),
+                        "where": self._tr("keys_builtin")}
+        for name, per in (self._keybinds or {}).items():
+            if manga is not None and name != manga:
+                continue
             ref = (per or {}).get(combo)
-            if isinstance(ref, (list, tuple)) and len(ref) >= 2:
-                what = ("%s \u00b7 %s" % (ref[0], ref[1])) if ref[0] else ref[1]
-                return (manga, what)
+            if not (isinstance(ref, (list, tuple)) and len(ref) >= 2):
+                continue
+            if skip_preset and tuple(ref[:2]) == tuple(skip_preset):
+                continue
+            what = ("%s \u00b7 %s" % (ref[0], ref[1])) if ref[0] else ref[1]
+            return {"kind": "preset", "manga": name, "key": combo,
+                    "what": what, "where": name}
         return None
+
+    def ask_take_key(self, combo, owner):
+        """Say what the key already does and ask whether to move it.
+
+        The message is the whole point of the feature: a key that is quietly
+        refused looks broken, and one that is quietly stolen is worse.
+        """
+        return self._confirm(
+            self._tr("keys_taken_title"),
+            self._tr("keys_taken_ask").format(
+                key=native_key_text(combo), what=owner["what"],
+                where=owner["where"]))
+
+    def free_key(self, owner):
+        """Take the key away from whoever has it, so it can be given away."""
+        if owner["kind"] == "builtin":
+            self._builtin_keys[owner["method"]] = ""
+            self._save_builtin_keys()
+        else:
+            per = (self._keybinds or {}).get(owner["manga"]) or {}
+            per.pop(owner["key"], None)
+            self._save_keybinds()
 
     def _on_builtin_key_recorded(self, method, field):
         """A new combination was pressed into one of TypeR's own fields."""
@@ -13093,15 +13274,14 @@ class TyperDocker(DockWidget):
         if not combo or combo == self._builtin_keys.get(method):
             self._refresh_keys_table()
             return
-        owner = self.builtin_key_owner(combo, skip_method=method)
+        owner = self.key_owner(combo, skip_method=method)
         if owner is not None:
-            where, what = owner
-            self._set_status(self._tr("keys_taken").format(
-                key=native_key_text(combo), what=what,
-                where=self._tr("keys_builtin") if where == "typer" else where),
-                error=True)
-            self._refresh_keys_table()      # puts the old one back on screen
-            return
+            if not self.ask_take_key(combo, owner):
+                self._refresh_keys_table()  # puts the old one back on screen
+                return
+            self.free_key(owner)
+            self._set_status(self._tr("keys_freed").format(
+                key=native_key_text(combo), what=owner["what"]))
         self._builtin_keys[method] = combo
         self._save_builtin_keys()
         self._set_status(self._tr("keys_bound").format(
@@ -15648,7 +15828,7 @@ class TyperDocker(DockWidget):
             lambda *_a: self._bp_batch_refresh())
         bt.addWidget(self.bp_batch_search)
 
-        self.bp_batch_table = QTableWidget(0, 5)
+        self.bp_batch_table = QTableWidget(0, 6)
         self.bp_batch_table.verticalHeader().setVisible(False)
         self.bp_batch_table.setSelectionBehavior(
             QAbstractItemView.SelectionBehavior.SelectRows)
@@ -15848,6 +16028,17 @@ class TyperDocker(DockWidget):
             lambda on: Krita.instance().writeSetting(
                 "typer_kr", "bpReqText", "true" if on else "false"))
         row.addWidget(self.bp_text_chk)
+        self.bp_panels_chk = QCheckBox()
+        # OFF by default, and the reason is the clock, not the quality:
+        # panels.py loads the 2 GB model on every call, measured at 52 s
+        # per page, and the detection waits for it - which from the outside
+        # is Krita hanging. Worth switching on for a page that is ordered
+        # badly, not for every detection.
+        self.bp_panels_chk.setChecked(
+            self.ai_opt("bpPanelOrder", "false") == "true")
+        self.bp_panels_chk.toggled.connect(
+            lambda on: self._write_ai_opt("bpPanelOrder",
+                                          "true" if on else "false"))
         self.bp_sfx_chk = QCheckBox()
         self.bp_sfx_chk.setChecked(
             app.readSetting("typer_kr", "bpSfx", "false") == "true")
@@ -15867,6 +16058,16 @@ class TyperDocker(DockWidget):
             lambda on: Krita.instance().writeSetting(
                 "typer_kr", "bpTile", "true" if on else "false"))
         row.addWidget(self.bp_tile_chk)
+        row.addWidget(self.bp_panels_chk)
+        self.bp_cull_spin = NoScrollSpinBox()
+        self.bp_cull_spin.setRange(5, 95)
+        self.bp_cull_spin.setSuffix(" %")
+        self.bp_cull_spin.setValue(self._read_int_setting("bpCull", 70))
+        self.bp_cull_spin.valueChanged.connect(self._on_bp_cull_at)
+        self.bp_cull_btn = QPushButton()
+        self.bp_cull_btn.clicked.connect(self.on_bp_cull)
+        row.addWidget(self.bp_cull_spin)
+        row.addWidget(self.bp_cull_btn)
         det.addLayout(row)
 
         row = FlowLayout()
@@ -15932,6 +16133,7 @@ class TyperDocker(DockWidget):
                 sc = QShortcut(QKeySequence(key), ov)
                 sc.setContext(Qt.ShortcutContext.WidgetShortcut)
                 sc.activated.connect(fn)
+        ov.set_weak_at(self._read_int_setting("bpCull", 70) / 100.0)
         self._bp_overlays.append(ov)
         if self._bp_page_thumb is not None:
             ov.set_page(*self._bp_page_thumb)      # a later view catches up
@@ -16269,6 +16471,21 @@ class TyperDocker(DockWidget):
         item.setToolTip(text)
         self.bp_batch_table.setItem(row, 2, item)
 
+    def _bp_batch_fill_result(self, row, res):
+        """The last run's verdict for one balloon, in the result column."""
+        table = self.bp_batch_table
+        if not res:
+            table.setItem(row, 5, QTableWidgetItem(""))
+            return
+        if res.get("px"):
+            key = "bp_res_odd" if res.get("odd") else "bp_res_placed"
+            text = self._tr(key).format(px=int(res["px"]))
+        else:
+            text = self._tr("bp_res_" + (res.get("why") or "nofit"))
+        item = QTableWidgetItem(text)
+        item.setToolTip(self._tr("bp_res_tip"))
+        table.setItem(row, 5, item)
+
     def _bp_batch_refresh(self):
         """Rebuild the assignment table from the boxes, the pairing and the
         per-row styles. Keeps the selection, so acting on several rows in a row
@@ -16302,7 +16519,9 @@ class TyperDocker(DockWidget):
         table.setRowCount(n)
         table.setColumnHidden(3, not styled)
         table.setColumnHidden(4, not styled)
+        results = getattr(self, "_bp_result", {}) or {}
         for row, b in enumerate(self._bp_boxes):
+            self._bp_batch_fill_result(row, results.get(row))
             kind = b.get("kind", "bubble")
             label = "{n}  {k}".format(
                 n=row + 1,
@@ -16777,11 +16996,75 @@ class TyperDocker(DockWidget):
             "set_offset": self._batch_set_offset,
             "insert": self._batch_insert,
             "size_cap": self._batch_size_cap,
+            "multi_page": self._batch_multi_page,
+            "next_page": self._batch_next_page,
             "set_size_cap": self._batch_set_size_cap,
         }
 
     def _batch_doc(self):
         return Krita.instance().activeDocument()
+
+    def _batch_multi_page(self):
+        """Is the several-pages switch on? Off is the default and the
+        recommendation: a page is the unit somebody checks."""
+        try:
+            return Krita.instance().readSetting(
+                "typer_kr", "batchMultiPage", "false") == "true"
+        except Exception:                           # noqa: BLE001
+            return False
+
+    def _batch_page_files(self):
+        """Every page file next to the open one, in page order."""
+        doc = self._batch_doc()
+        path = (doc.fileName() or "") if doc is not None else ""
+        folder = os.path.dirname(path)
+        if not folder or not os.path.isdir(folder):
+            return [], path
+        ext = os.path.splitext(path)[1].lower()
+        names = [f for f in os.listdir(folder)
+                 if os.path.splitext(f)[1].lower() == ext]
+
+        def order(name):
+            num = LP.page_number_from_name(name)
+            # a file whose name carries no number sorts after the ones that
+            # do, by name, rather than jumping to the front as a 0 would
+            return (0, num, name.lower()) if num is not None \
+                else (1, 0, name.lower())
+
+        return [os.path.join(folder, f) for f in sorted(names, key=order)], path
+
+    def _batch_next_page(self):
+        """Open the page after this one and return its name, or None.
+
+        Refuses while the page on screen has unsaved changes: this opens a
+        document and leaves the old one behind, and losing a page of
+        lettering to a convenience button would be the worst trade in the
+        plugin. The reason comes back as a string so the window can say it.
+        """
+        doc = self._batch_doc()
+        if doc is None:
+            return None
+        try:
+            if doc.modified():
+                return {"error": self._tr("st_bw_unsaved")}
+        except Exception:                           # noqa: BLE001
+            pass
+        files, path = self._batch_page_files()
+        if path not in files:
+            return None
+        i = files.index(path) + 1
+        if i >= len(files):
+            return {"error": self._tr("st_bw_last_page")}
+        try:
+            app = Krita.instance()
+            nxt = app.openDocument(files[i])
+            if nxt is None:
+                return None
+            app.activeWindow().addView(nxt)
+            app.setActiveDocument(nxt)
+        except Exception as exc:                    # noqa: BLE001
+            return {"error": str(exc)}
+        return {"name": os.path.basename(files[i])}
 
     def _batch_page_name(self):
         doc = self._batch_doc()
@@ -17244,6 +17527,7 @@ class TyperDocker(DockWidget):
         while len(self._bp_style) < len(self._bp_boxes):
             self._bp_style.append({})
         self._bp_click_seq = []
+        self._bp_result = {}
         self._bp_refresh()
         # the marks have been spent, the way the counter in the tool this
         # is modelled on goes away when you paste
@@ -17272,6 +17556,7 @@ class TyperDocker(DockWidget):
         if not (0 <= box_index < len(self._bp_boxes)) \
                 or not self._select_box(self._bp_boxes[box_index]):
             run["skipped"] += 1
+            self._bp_result[box_index] = {"why": "nosel"}
             QTimer.singleShot(0, self._bp_batch_tick)
             return
         self._bp_current = box_index
@@ -17305,6 +17590,7 @@ class TyperDocker(DockWidget):
             # nothing fits (empty line, or the bubble is smaller than the
             # minimum size): leave it for the typesetter rather than guess
             run["skipped"] += 1
+            self._bp_result[box_index] = {"why": "nofit"}
             QTimer.singleShot(0, self._bp_batch_tick)
             return
 
@@ -17328,8 +17614,10 @@ class TyperDocker(DockWidget):
             run["done"] += 1
             run["units"].append(unit)
             self._bp_placed.add(box_index)
+            self._bp_result[box_index] = {"px": cands[0].get("px")}
         else:
             run["skipped"] += 1
+            self._bp_result[box_index] = {"why": "failed"}
         QTimer.singleShot(self._BATCH_TICK_MS, self._bp_batch_tick)
 
     def _bp_apply_row_style(self, row):
@@ -17390,6 +17678,7 @@ class TyperDocker(DockWidget):
                 self._on_auto_toggle()
             except Exception:
                 pass
+        self._bp_mark_odd_sizes()
         self._bp_last_units = list(run["units"])
         self.bp_batch_undo_btn.setEnabled(bool(self._bp_last_units))
         self._bp_batch_update_buttons()
@@ -17397,6 +17686,29 @@ class TyperDocker(DockWidget):
         self._bp_batch_note(
             "st_bp_batch_stopped" if stopped else "st_bp_batch_done",
             n=run["done"], skipped=run["skipped"])
+
+    #: a size this far from the page's median is worth a second look
+    _ODD_SIZE = 0.25
+
+    def _bp_mark_odd_sizes(self):
+        """Mark the sizes that do not belong to the rest of the page.
+
+        One bubble set much smaller than its neighbours is the shape a bad
+        fit takes: the text went in, nothing failed, and it looks wrong.
+        The median is the page's own answer, so the comparison needs no
+        settings and no training.
+        """
+        sizes = sorted(r["px"] for r in (self._bp_result or {}).values()
+                       if r.get("px"))
+        if len(sizes) < 4:
+            return                      # too few to say what "the page" is
+        mid = sizes[len(sizes) // 2]
+        if not mid:
+            return
+        for res in self._bp_result.values():
+            px = res.get("px")
+            if px:
+                res["odd"] = abs(px - mid) > self._ODD_SIZE * mid
 
     def on_bp_batch_undo(self):
         """Delete the layers the last batch created.
@@ -17496,6 +17808,7 @@ class TyperDocker(DockWidget):
         have just changed, so keeping it would pair lines with the wrong
         bubbles."""
         self._bp_placed = set()
+        self._bp_result = {}            # the last run's verdicts, by box
         self._bp_assign = [-1] * len(self._bp_boxes)
         self._bp_set_current(0 if self._bp_boxes else -1)
         self._bp_batch_refresh()
@@ -17595,6 +17908,10 @@ class TyperDocker(DockWidget):
         img = QImage(data, w, h, w, QImage.Format.Format_Grayscale8)
         return img.save(path, "PNG")
 
+    #: a box this empty is a cleaned balloon and may grow out to its edge;
+    #: anything fuller still holds its writing and already IS the balloon
+    _GROW_FILL = 0.90
+
     @staticmethod
     def _bp_refine_shapes(boxes, gray, w, h):
         """Round vs. rect for AI bubble boxes, decided by the outline.
@@ -17618,16 +17935,6 @@ class TyperDocker(DockWidget):
         for b in boxes:
             if b.get("kind") != "bubble":
                 continue
-            # The detector learned boxes around the WRITING; on a cleaned
-            # page the balloon is bigger than that. Push the box out to the
-            # balloon's own outline before anything is measured in it.
-            try:
-                nx, ny, nw, nh = BB.grow_to_blob(
-                    gray, w, h, (b["x"], b["y"], b["w"], b["h"]),
-                    others=others)
-                b["x"], b["y"], b["w"], b["h"] = nx, ny, nw, nh
-            except Exception:                   # never let it crash a detect
-                pass
             step = max(1, int(((b["w"] * b["h"]) / 20000.0) ** 0.5))
             white = total = 0
             for y in range(b["y"], min(h, b["y"] + b["h"]), step):
@@ -17637,6 +17944,23 @@ class TyperDocker(DockWidget):
                     if gray[base + x] >= BB.BRIGHT_THRESH:
                         white += 1
             b["fill"] = white / float(total or 1)
+            # Growing the box out to the balloon is for a CLEANED page. The
+            # detector learned boxes around the writing; with the writing
+            # gone the box marks where it used to be, which is smaller than
+            # the balloon. On a page that still HAS its text the box already
+            # is the balloon, and there is white paper around the balloons
+            # for the growth to run into - measured on a raw page, up to
+            # 2.75x the box, which is simply wrong. An almost-empty box is
+            # what tells the two apart: measured, boxes on a raw page fill
+            # 0.65-0.88 of themselves, on a cleaned page 0.86-0.97.
+            if b["fill"] >= TyperDocker._GROW_FILL:
+                try:
+                    nx, ny, nw, nh = BB.grow_to_blob(
+                        gray, w, h, (b["x"], b["y"], b["w"], b["h"]),
+                        others=others)
+                    b["x"], b["y"], b["w"], b["h"] = nx, ny, nw, nh
+                except Exception:               # never let it crash a detect
+                    pass
             b.pop("poly", None)
             try:
                 poly = BB.contour_in_box(
@@ -17688,7 +18012,41 @@ class TyperDocker(DockWidget):
         if not self.bp_sfx_chk.isChecked():
             boxes = [b for b in boxes if b.get("kind") != "sfx"]
         self._bp_refine_shapes(boxes, gray, w, h)
+        boxes = self._bp_panel_order(ai_dir, gray, w, h, boxes)
         return boxes
+
+    def _bp_panel_order(self, ai_dir, gray, w, h, boxes):
+        """Put the balloons in panel order, when the panel model is here.
+
+        Which panel a balloon is in decides the order far better than its
+        position alone: measured against a finished chapter, 92 % of the
+        balloons come out in the letterer's own sequence this way against
+        80 % without. The model is not fetched for this - see
+        AB.magi_ready - so a machine without it simply orders as before.
+        """
+        if len(boxes) < 2 or not self.bp_panels_chk.isChecked():
+            return boxes
+        if not AB.magi_ready(ai_dir):
+            return boxes
+        tmp = os.path.join(tempfile.gettempdir(),
+                           "typer_bp_panels_%d.png" % os.getpid())
+        try:
+            if not self._bp_save_page_png(gray, w, h, tmp):
+                return boxes
+            panels = AB.detect_panels(ai_dir, tmp)
+        except Exception:                           # noqa: BLE001
+            return boxes                            # never lose a detection
+        finally:
+            try:
+                os.remove(tmp)
+            except OSError:
+                pass
+        if not panels:
+            return boxes
+        out = BB.order_by_panels(boxes, panels,
+                                 rtl=self.bp_rtl_chk.isChecked())
+        self._bp_panels_used = len(panels)
+        return out
 
     def on_bp_detect(self):
         # BubblR marks bubbles on the page image — a loaded script is NOT
@@ -18168,6 +18526,27 @@ class TyperDocker(DockWidget):
             return
         self._bp_refresh_overlay()
 
+    def _on_bp_cull_at(self, pct):
+        """The threshold moved: remember it and redraw the dashed ones."""
+        Krita.instance().writeSetting("typer_kr", "bpCull", str(int(pct)))
+        for ov in self._bp_overlays:
+            ov.set_weak_at(int(pct) / 100.0)
+
+    def on_bp_cull(self):
+        """Throw out every find below the threshold, in one go."""
+        pct = self.bp_cull_spin.value()
+        kept, gone = BB.drop_weak(self._bp_boxes, pct / 100.0)
+        if not gone:
+            self._set_status(self._tr("st_bp_cull_none").format(
+                pct=pct, left=len(kept)))
+            return
+        self._bp_boxes = kept
+        self._bp_click_seq = []
+        self._bp_reset_state()
+        self._bp_refresh()
+        self._set_status(self._tr("st_bp_culled").format(
+            n=gone, left=len(kept)))
+
     def _on_bp_box_removed(self, idx):
         del self._bp_boxes[idx]
         self._bp_click_seq = []
@@ -18246,7 +18625,14 @@ class TyperDocker(DockWidget):
             for i, b in enumerate(boxes, 1):
                 sfx = b.get("kind") == "sfx"
                 col = QColor(70, 130, 230) if sfx else QColor(230, 60, 60)
-                p.setPen(QPen(col, pen_w))
+                pen = QPen(col, pen_w)
+                # a find the detector was unsure about is drawn dashed: the
+                # count is what a batch run lives or dies by, so which ones
+                # are shaky has to be visible without clicking them
+                score = b.get("score")
+                if score is not None and float(score) < self._weak_at:
+                    pen.setStyle(Qt.PenStyle.DashLine)
+                p.setPen(pen)
                 p.setBrush(QBrush(Qt.BrushStyle.NoBrush))
                 r = QRectF(float(b["x"]), float(b["y"]),
                            float(b["w"]), float(b["h"]))

@@ -208,6 +208,30 @@ def parse_panels_json(text):
     return out
 
 
+#: where Hugging Face keeps what it has downloaded, and the folder the
+#: panel model lands in
+_HF_HOME = os.environ.get("HF_HOME") or os.path.join(
+    os.path.expanduser("~"), ".cache", "huggingface")
+MAGI_DIR = "models--ragavsachdeva--magi"
+
+
+def magi_ready(ai_dir):
+    """Is the panel model usable right now, without downloading anything?
+
+    Three file checks and no subprocess, because this is asked on the way
+    to every detection: the script, the library it needs, and the model
+    itself in the Hugging Face cache. The first use of the Panel order
+    button may download it (2 GB); nothing else may.
+    """
+    if not ai_dir or not os.path.exists(os.path.join(ai_dir, "panels.py")):
+        return False
+    site = os.path.join(ai_dir, ".venv", "Lib", "site-packages")
+    if not os.path.isdir(os.path.join(site, "transformers")):
+        return False
+    hub = os.path.join(_HF_HOME, "hub", MAGI_DIR)
+    return os.path.isdir(hub) and bool(os.listdir(hub))
+
+
 def detect_panels(ai_dir, image_path, timeout=PANEL_TIMEOUT,
                   python_exe=None, script=None):
     """Run the Magi panel detector on `image_path`; returns panel box dicts.

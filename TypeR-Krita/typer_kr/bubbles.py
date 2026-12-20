@@ -1446,6 +1446,30 @@ def without_dropped(regions, dropped, thresh=0.5):
     return out
 
 
+def weak_boxes(boxes, min_score):
+    """Indices of the finds the detector was least sure about.
+
+    `min_score` is a fraction (0.7 = 70 %). A box without a score is never
+    weak: a mark drawn by hand has none, and it is not the detector's
+    opinion that is being judged here.
+    """
+    out = []
+    for i, b in enumerate(boxes or ()):
+        score = b.get("score")
+        if score is None:
+            continue
+        if float(score) < float(min_score):
+            out.append(i)
+    return out
+
+
+def drop_weak(boxes, min_score):
+    """(kept, how many went). See weak_boxes for what counts as weak."""
+    weak = set(weak_boxes(boxes, min_score))
+    kept = [b for i, b in enumerate(boxes or ()) if i not in weak]
+    return kept, len(weak)
+
+
 def grow_to_blob(gray, w, h, box, thresh=BRIGHT_THRESH, limit=0.6,
                  lines=7, others=()):
     """Grow `box` = (x, y, bw, bh) outwards to the balloon's own outline.
@@ -1488,6 +1512,7 @@ def grow_to_blob(gray, w, h, box, thresh=BRIGHT_THRESH, limit=0.6,
                     continue
             d = 0
             pos = start
+            hit = False
             while d < cap:
                 pos += step
                 if vertical:
@@ -1499,9 +1524,16 @@ def grow_to_blob(gray, w, h, box, thresh=BRIGHT_THRESH, limit=0.6,
                         break
                     px = gray[at * w + pos]
                 if px < thresh:
+                    hit = True          # the balloon's outline: a real wall
                     break
                 d += 1
-            out.append(d)
+            # A line that ran the whole way without meeting anything dark did
+            # not find this balloon's edge - it walked out of the balloon
+            # into white paper. Counting that as "grow this far" is what made
+            # a box on a RAW page swallow its surroundings (measured: up to
+            # 2.75x the box). It contributes nothing instead, so a side only
+            # moves as far as the lines that actually saw a wall agree on.
+            out.append(d if hit else 0)
         if not out:
             return 0
         out.sort()

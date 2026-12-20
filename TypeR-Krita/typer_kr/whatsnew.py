@@ -13,6 +13,121 @@ first, and each carries both interface languages, like the rest of the plugin.
 
 #: [(version, {lang: [line, ...]}), ...] - newest first.
 CHANGELOG = [
+    ("1.25", {
+        "en": [
+            "BubblR can put the balloons in panel order. Which panel a "
+            "balloon is in decides the reading sequence far better than "
+            "its position alone: measured against a finished chapter, 92 "
+            "% of the balloons come out in the order the letterer used, "
+            "against 80 % without. It is OFF by default, and the reason "
+            "is the clock rather than the quality: the panel model is "
+            "loaded afresh for every call, measured at 52 seconds a page, "
+            "and the detection waits for it - which from the outside is "
+            "Krita hanging. Switch it on in the BubblR tab for a page "
+            "that came out badly ordered. Without the model installed it "
+            "does nothing at all.",
+            "The finds the detector was unsure about are drawn with a "
+            "dashed border, and one button throws them all out. This is "
+            "the thing a page run lives or dies by: one balloon too many "
+            "shifts every line after it. Measured on a finished chapter, "
+            "a run that fills every balloon it is offered puts 22 % of "
+            "the lines in the balloon the letterer used - the sequence is "
+            "not what is wrong with it, the count is. Raising the "
+            "detection threshold instead doubles that to 48 % and loses a "
+            "third of the lines to balloons nobody finds any more, so the "
+            "decision stays yours and this makes it one click.",
+            "After a run the assignment table says what happened to each "
+            "balloon: the size it was set at, or why it was left out. A "
+            "size far from the rest of the page is marked - the median "
+            "size the fitter picks is the one a letterer picks, but only "
+            "about half land within a tenth of it, so the outliers are "
+            "where looking pays. It used to say \"11 placed, 1 skipped\" "
+            "and leave you to find which.",
+            "The selection no longer runs past the balloon on a page that "
+            "still has its text. Growing the box out to the balloon's "
+            "edge is for a CLEANED page, where the box marks the place "
+            "the writing used to be; on a raw page the box already IS the "
+            "balloon, and the white paper around the balloons was "
+            "something for the growth to run into - measured, up to 2.75 "
+            "times the box. Two things stop it: a box that is nearly all "
+            "white may grow (0.86-0.97 of itself on a cleaned page "
+            "against 0.65-0.88 on a raw one), and an edge is only an edge "
+            "where a scan line actually met something dark.",
+            "Experimental: Batch across several pages. It adds a Next "
+            "page button to the batch window that opens the following "
+            "file and carries the window over. Off by default, and a page "
+            "stays the unit either way - nothing is saved for you, and a "
+            "page with unsaved changes stops the move.",
+            "A key that is already taken asks instead of deciding for "
+            "you. One of TypeR's own keys used to refuse the new binding "
+            "with a message, a preset key took it and said so afterwards, "
+            "and a preset key was never checked against TypeR's own at "
+            "all - so it could be bound to something the built-in handler "
+            "eats first. Now both say what has the key and where, and yes "
+            "frees the old binding while no leaves everything alone. The "
+            "same key in another manga is neither: that is what preset "
+            "keys are for.",
+        ],
+        "de": [
+            "BubblR kann die Blasen nach Panels ordnen. In welchem Panel "
+            "eine Blase sitzt, entscheidet die Lesereihenfolge weit "
+            "besser als ihre Lage allein: an einem fertigen Kapitel "
+            "gemessen kommen 92 % in der Reihenfolge heraus, die der "
+            "Letterer benutzt hat, gegen 80 % ohne. Es ist standardmäßig "
+            "AUS, und der Grund ist die Uhr, nicht die Qualität: das "
+            "Panel-Modell wird bei jedem Aufruf neu geladen, gemessen 52 "
+            "Sekunden pro Seite, und die Erkennung wartet darauf - von "
+            "außen sieht das aus, als hinge Krita. Für eine schlecht "
+            "geordnete Seite im BubblR-Reiter einschalten. Ohne "
+            "installiertes Modell passiert ohnehin nichts.",
+            "Funde, bei denen der Detektor unsicher war, sind gestrichelt "
+            "gezeichnet, und ein Knopf wirft sie alle raus. Daran hängt "
+            "ein Seitenlauf: eine Blase zu viel verschiebt jede Zeile "
+            "danach. An einem fertigen Kapitel gemessen setzt ein Lauf, "
+            "der jede angebotene Blase füllt, 22 % der Zeilen in die "
+            "Blase, die der Letterer genommen hat - nicht die Reihenfolge "
+            "ist das Problem, sondern die Anzahl. Die Erkennungsschwelle "
+            "hochzudrehen verdoppelt das zwar auf 48 %, kostet aber ein "
+            "Drittel der Zeilen an Blasen, die dann niemand mehr findet. "
+            "Also bleibt die Entscheidung bei dir, und das hier macht sie "
+            "zu einem Klick.",
+            "Nach einem Lauf sagt die Zuordnungstabelle, was mit jeder "
+            "Blase passiert ist: mit welcher Größe sie gesetzt wurde, "
+            "oder warum sie ausgelassen wurde. Eine Größe, die weit vom "
+            "Rest der Seite abweicht, ist markiert - im Median trifft der "
+            "Fitter die Größe des Letterers, aber nur etwa die Hälfte "
+            "landet innerhalb eines Zehntels davon. Vorher stand da „11 "
+            "gesetzt, 1 übersprungen\" und das Suchen blieb dir.",
+            "Die Auswahl läuft nicht mehr über die Blase hinaus, wenn die "
+            "Seite ihre Schrift noch hat. Den Kasten bis an den "
+            "Blasenrand wachsen zu lassen ist für eine GECLEANTE Seite "
+            "gedacht, wo er nur die frühere Stelle der Schrift markiert; "
+            "auf einem Raw ist der Kasten schon die Blase, und das weiße "
+            "Papier ringsum war etwas, in das die Ausdehnung hineinlaufen "
+            "konnte - gemessen bis zum 2,75-fachen des Kastens. Zwei "
+            "Dinge halten das auf: wachsen darf nur ein Kasten, der fast "
+            "ganz weiß ist (0,86-0,97 auf einer gecleanten Seite gegen "
+            "0,65-0,88 auf einem Raw), und eine Kante gilt nur dort als "
+            "Kante, wo eine Messlinie wirklich auf etwas Dunkles gestoßen "
+            "ist.",
+            "Experimentell: Batch über mehrere Seiten. Gibt dem "
+            "Batch-Fenster einen Knopf „Nächste Seite\", der die folgende "
+            "Datei öffnet und das Fenster mitnimmt. Standardmäßig aus, "
+            "und die Einheit bleibt so oder so die Seite - gespeichert "
+            "wird nichts für dich, und eine Seite mit ungesicherten "
+            "Änderungen hält den Wechsel an.",
+            "Eine belegte Taste fragt, statt für dich zu entscheiden. "
+            "TypeRs eigene Tasten haben die neue Belegung bisher mit "
+            "einer Meldung verweigert, eine Preset-Taste hat sie sich "
+            "genommen und es hinterher gesagt - und eine Preset-Taste "
+            "wurde nie gegen TypeRs eigene geprüft, konnte also auf einer "
+            "Taste landen, die der eingebaute Handler vorher wegschnappt. "
+            "Jetzt sagen beide, was die Taste hat und wo, und „Ja\" nimmt "
+            "sie dem alten Besitzer weg, „Nein\" lässt alles stehen. "
+            "Dieselbe Taste in einem anderen Manga ist keins von beidem: "
+            "dafür sind Preset-Tasten da.",
+        ],
+    }),
     ("1.24.2", {
         "en": [
             "The shape you pick in TextShapR really does stay picked. It "
