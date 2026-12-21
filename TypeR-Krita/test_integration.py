@@ -1834,6 +1834,111 @@ if imported:
         import traceback
         traceback.print_exc()
 
+# --- setting the size by hand while it is being chosen for you ------------
+# With auto size on, the size comes from the balloon and the Style field is
+# not used - so typing in it looked completely dead: the cards redrew and
+# nothing changed. Typing now turns the automatic off.
+if imported:
+    try:
+        _sd2 = TK.TyperDocker()
+        _sw2 = _sd2.shapr_widget
+        _sw2.autosize_btn.setChecked(True)
+        # a window nobody showed gives focus to nobody, so the question
+        # "did somebody type this?" is asked through its own method
+        _typed = [False]
+        _sd2._size_change_is_manual = lambda: _typed[0]
+        _sd2.size_spin.setValue(44)
+        check("size: a preset writing the size leaves the automatic alone",
+              _sw2.autosize_btn.isChecked())
+        _typed[0] = True
+        _sd2.size_spin.setValue(45)
+        check("size: setting it by hand switches the automatic off",
+              not _sw2.autosize_btn.isChecked())
+        check("...and says so, instead of just going quiet",
+              _sd2.status.text() == _sd2._tr("st_size_manual"))
+        _sd2.size_spin.setValue(46)
+        check("size: with the automatic already off nothing more happens",
+              not _sw2.autosize_btn.isChecked())
+        _sd2.deleteLater()
+    except Exception:                               # pragma: no cover
+        check("manual size suite ran", False)
+        import traceback
+        traceback.print_exc()
+
+# --- a rectangular marquee: the balloon is read out of the page -----------
+# Auto size needs a selection that says where the balloon ends. A rectangle
+# does not, and fitting to it comes out a third too big (1.36 against the
+# letterer's own size, measured on a finished chapter; the traced balloon
+# gives 1.04). So the rectangle is now traced - when there is a rim in it.
+if imported:
+    try:
+        _SW, _SH = 80, 60
+        _ell = TK.BB.ellipse_mask(_SW, _SH)
+        _rows, _spans = TK.TextShapRWidget._profile_from_mask(_ell, _SW, _SH)
+        check("trace: an ellipse profiles as narrow at the ends",
+              _rows and _rows[0] < 0.5 and max(_rows) > 0.95)
+        check("...which is what makes it count as shaped at all",
+              min(_rows) < TK.TextShapRWidget._SHAPED_AT)
+        check("...and its spans say where that width sits, not just how wide",
+              _spans and _spans[len(_spans) // 2][0] < 0.1)
+        _full = bytes([255]) * (_SW * _SH)
+        _rows2, _ = TK.TextShapRWidget._profile_from_mask(_full, _SW, _SH)
+        check("trace: a mask that fills its box is a rectangle, not a shape",
+              min(_rows2) >= TK.TextShapRWidget._SHAPED_AT)
+        _empty = bytes(_SW * _SH)
+        check("trace: nothing marked gives nothing back, not a crash",
+              TK.TextShapRWidget._profile_from_mask(_empty, _SW, _SH) == (None, None))
+    except Exception:                               # pragma: no cover
+        check("trace suite ran", False)
+        import traceback
+        traceback.print_exc()
+
+# --- the preview backdrop follows the colour of the text ------------------
+if imported:
+    try:
+        _cd = TK.TyperDocker()
+        _cd._color = TK.QColor(255, 255, 255)
+        _cd.outline_chk.setChecked(False)
+        check("backdrop: a white text puts the preview on the dark check",
+              TK._checker_dark(_cd.shapr_widget._opts()))
+        _cd._color = TK.QColor(0, 0, 0)
+        check("...and a black one leaves it light",
+              not TK._checker_dark(_cd.shapr_widget._opts()))
+        # white text in a black outline reads on the light check, and that is
+        # what the page looks like too
+        _cd._color = TK.QColor(255, 255, 255)
+        _cd._outline_color = TK.QColor(0, 0, 0)
+        _cd.outline_chk.setChecked(True)
+        _cd.outline_spin.setValue(4)
+        check("...white in a black outline stays on the light one",
+              not TK._checker_dark(_cd.shapr_widget._opts()))
+        # ...and both previews must actually PAINT. The backdrop is chosen
+        # inside paintEvent, and the first version asked the live preview
+        # for an opts dict it does not keep - which in Krita is a dialog
+        # over the page, not a wrong colour. Rendering them here is the
+        # cheapest way to make that impossible a second time.
+        _pix = TK.QPixmap(120, 80)
+        _tp = TK.TextPreview(_cd)
+        _tp.set_text("white on white")
+        _tp.resize(120, 80)
+        _tp.render(_pix)
+        check("backdrop: the live preview paints", True)
+        _cd.font_picker.setCurrentFamily("Arial")
+        _cd._current_text = lambda: "two short lines of text"
+        _KR_APP._doc = _FakeDoc(500, 700)       # a card needs a box to fit
+        _cd.shapr_widget.refresh()
+        if _cd.shapr_widget._cards:
+            _cd.shapr_widget._cards[0].render(TK.QPixmap(200, 120))
+            check("backdrop: a shape card paints", True)
+        else:
+            check("backdrop: a shape card paints", False)
+        _KR_APP._doc = None
+        _cd.deleteLater()
+    except Exception:                               # pragma: no cover
+        check("backdrop suite ran", False)
+        import traceback
+        traceback.print_exc()
+
 # --- TextShapR: a PICKED shape never silently changes on a style change ----
 if imported:
     try:

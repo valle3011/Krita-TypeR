@@ -1,4 +1,4 @@
-# -*- coding: utf-8 -*-
+﻿# -*- coding: utf-8 -*-
 """How many outlines a text has, and in what order they are drawn.
 
 There were exactly two, called `outline` and `outline2`, carried through
@@ -124,3 +124,24 @@ def with_changed(items, index, color=None, px=None):
     rings[index] = (color if color is not None else old_c,
                     _px(px, old_px) if px is not None else old_px)
     return normalise(rings)
+
+
+def luminance(rgb):
+    """Relative brightness of an (r, g, b) triple, 0.0 black to 1.0 white."""
+    if not rgb:
+        return 0.0
+    r, g, b = (float(c) for c in rgb[:3])
+    return (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255.0
+
+
+def wants_dark_backdrop(fill_rgb, ring_rgbs=(), light_at=0.62):
+    """Should a preview put light text on a DARK check?
+
+    What meets the backdrop is the outermost ring when the text is outlined,
+    and the fill when it is not: white text inside a black outline reads
+    perfectly well on a light check, and putting it on a dark one would be
+    the same mistake in the other direction.
+    """
+    seen = list(ring_rgbs or ())
+    edge = seen[-1] if seen else fill_rgb
+    return luminance(edge) >= light_at

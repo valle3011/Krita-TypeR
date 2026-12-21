@@ -1703,6 +1703,30 @@ _olspec = importlib.util.spec_from_file_location(
 OL = importlib.util.module_from_spec(_olspec)
 _olspec.loader.exec_module(OL)
 
+# --- the preview's backdrop follows the text ------------------------------
+# White text on the light checkerboard is invisible, and a page lettered in
+# white is an ordinary page. What meets the backdrop decides: the outermost
+# ring when the text is outlined, the fill when it is not.
+check("backdrop: white text asks for the dark check",
+      OL.wants_dark_backdrop((255, 255, 255)))
+check("backdrop: black text does not",
+      not OL.wants_dark_backdrop((0, 0, 0)))
+check("backdrop: white text in a black outline stays on the light check",
+      not OL.wants_dark_backdrop((255, 255, 255), [(0, 0, 0)]))
+check("backdrop: black text in a white outline wants the dark one",
+      OL.wants_dark_backdrop((0, 0, 0), [(255, 255, 255)]))
+check("backdrop: the OUTERMOST ring is the one that counts",
+      OL.wants_dark_backdrop((0, 0, 0), [(0, 0, 0), (250, 250, 250)]))
+check("backdrop: a mid grey leans light, as the page does",
+      not OL.wants_dark_backdrop((128, 128, 128)))
+check("backdrop: yellow is light enough to need it, blue is not",
+      OL.wants_dark_backdrop((255, 240, 60))
+      and not OL.wants_dark_backdrop((30, 60, 200)))
+check("backdrop: nothing known is not a reason to go dark",
+      not OL.wants_dark_backdrop(None))
+check("backdrop: brightness is weighted the way an eye weighs it",
+      OL.luminance((0, 255, 0)) > OL.luminance((0, 0, 255)))
+
 check("the two old fields are simply the first two rings",
       OL.from_legacy("#fff", 4, "#000", 8) == [("#fff", 4.0), ("#000", 8.0)])
 check("...and one outline is a list of one, not a list with a hole in it",

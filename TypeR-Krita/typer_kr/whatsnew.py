@@ -13,6 +13,70 @@ first, and each carries both interface languages, like the rest of the plugin.
 
 #: [(version, {lang: [line, ...]}), ...] - newest first.
 CHANGELOG = [
+    ("1.25.2", {
+        "en": [
+            "The preview's checkerboard follows the colour of the text. "
+            "It was a light grey one with a comment over it claiming it "
+            "showed light and dark text equally well, which it does not: "
+            "white text on it is invisible, and a page lettered in white "
+            "is an ordinary page. What meets the backdrop decides - the "
+            "outermost outline when the text has one, the fill when it "
+            "has not - so white text inside a black outline keeps the "
+            "light check, where it reads exactly as it does on the page.",
+            "Auto size now works with a plain rectangular marquee. It "
+            "used to be off there on purpose: an ellipse or a wand "
+            "describes the balloon, a rectangle dragged round one does "
+            "not, and fitting to the rectangle comes out a third too big "
+            "- so the size fell back to the Max size cap, which from the "
+            "outside looks like auto size doing nothing. The balloon can "
+            "be read out of the page now, with the same trace that tells "
+            "a balloon from a caption box in BubblR: measured against a "
+            "finished chapter, 1.04 of the size the letterer chose "
+            "against 1.36 for the rectangle. Where there is no rim to "
+            "follow - a page with its text still on it, a rectangle over "
+            "open art - nothing changes. The page is read once per "
+            "selection, not per keystroke.",
+            "Setting the size by hand switches auto size off. With it on, "
+            "the size comes from the balloon and the Style tab's field is "
+            "not used at all, so typing in it did nothing: the cards "
+            "redrew and the number was ignored. Now typing one means what "
+            "it looks like it means, and the status line says so. A "
+            "preset or a batched row writing into the same field leaves "
+            "the automatic alone.",
+        ],
+        "de": [
+            "Das Karo hinter der Vorschau richtet sich nach der "
+            "Textfarbe. Es war ein helles Grau, mit einem Kommentar "
+            "darüber, es zeige helle und dunkle Schrift gleich gut — was "
+            "es nicht tut: weiße Schrift darauf ist unsichtbar, und eine "
+            "in Weiß gesetzte Seite ist eine ganz normale Seite. "
+            "Entscheidend ist, was dem Hintergrund begegnet: die äußerste "
+            "Kontur, wenn der Text eine hat, sonst die Füllung. Weiße "
+            "Schrift in schwarzer Kontur bleibt deshalb auf dem hellen "
+            "Karo, wo sie sich liest wie auf der Seite.",
+            "Die Auto-Größe arbeitet jetzt auch mit einem schlichten "
+            "Rechteck. Vorher war sie dort absichtlich aus: eine Ellipse "
+            "oder ein Zauberstab beschreibt die Blase, ein darumgezogenes "
+            "Rechteck nicht, und auf das Rechteck gefittet kommt der Text "
+            "ein Drittel zu groß — also fiel die Größe auf „Max size\" "
+            "zurück, was von außen aussieht, als täte die Automatik "
+            "nichts. Die Blase lässt sich inzwischen aus der Seite lesen, "
+            "mit derselben Nachzeichnung, die in BubblR Blase von "
+            "Kastentext unterscheidet: an einem fertigen Kapitel gemessen "
+            "1,04 der Größe, die der Letterer gewählt hat, gegen 1,36 "
+            "beim Rechteck. Wo es keinen Rand zu verfolgen gibt — eine "
+            "Seite, die ihre Schrift noch hat, ein Rechteck über offenem "
+            "Bild —, ändert sich nichts. Die Seite wird einmal pro "
+            "Auswahl gelesen, nicht pro Tastendruck.",
+            "Eine von Hand gesetzte Größe schaltet die Auto-Größe ab. Mit "
+            "ihr an kommt die Größe aus der Blase und das Feld im "
+            "Style-Tab wird gar nicht benutzt — tippen tat also nichts: "
+            "die Karten zeichneten sich neu, die Zahl blieb liegen. Jetzt "
+            "bedeutet das Tippen, wonach es aussieht, und die Statuszeile "
+            "sagt es. Ein Preset oder eine Batch-Zeile, die in dasselbe "
+            "Feld schreibt, lässt die Automatik in Ruhe.",
+        ],
+    }),
     ("1.25.1", {
         "en": [
             "Before a page run, a line whose length does not match the "

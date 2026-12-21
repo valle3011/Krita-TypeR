@@ -95,7 +95,7 @@ from . import ai_backend as AB
 # Human-facing version number for this build (bump on releases).
 # Version scheme: a real feature update bumps the minor (1.7 → 1.8 → 1.9 →
 # 1.10 …); a pure bug-fix release bumps a third patch number (1.8 → 1.8.1 …).
-VERSION = "1.25.1"
+VERSION = "1.25.2"
 
 # BubblR (the AI bubble-detection tab) is still experimental and depends on the
 # external BubblR-AI model. It is LOCKED OFF in public releases: the tab is
@@ -1844,6 +1844,8 @@ LANG = {
                           "training sample into the ai folder's dataset."),
         "bp_pick_ai": "Select the BubblR 'ai' folder",
         "st_bp_no_script": "Load a script on the Type tab first.",
+        "st_size_manual": ("Auto size off - the size is yours now. Switch "
+                           "it back on in TextShapR."),
         "bw_size": "Size",
         "bw_p_mismatch": ("{k} line(s) do not match the size of the balloon "
                           "they would go into - a long line in a small "
@@ -3281,6 +3283,8 @@ LANG = {
                           "speichern."),
         "bp_pick_ai": "BubblR-'ai'-Ordner auswählen",
         "st_bp_no_script": "Bitte zuerst ein Skript im Type-Tab laden.",
+        "st_size_manual": ("Auto-Größe aus \u2013 die Größe gehört jetzt "
+                           "dir. In TextShapR wieder einschaltbar."),
         "bw_size": "Größe",
         "bw_p_mismatch": ("{k} Zeile(n) passen nicht zur Größe der Blase, in "
                           "die sie kämen \u2013 eine lange Zeile in einer "
@@ -5861,21 +5865,66 @@ class TextPreview(QWidget):
         p.end()
 
     def _paint_background(self, p, w, h):
-        _paint_checker(p, w, h)
+        # the live preview has no stored opts dict - it asks the docker each
+        # time it paints, which is also where the colours come from
+        _paint_checker(p, w, h, dark=_checker_dark(self._opts()))
 
 
-def _paint_checker(p, w, h):
-    """Light-gray checkerboard (shows light and dark text colors well)."""
-    p.fillRect(0, 0, w, h, QColor(0xEE, 0xEE, 0xEE))
+def _checker_dark(opts):
+    # Called from paintEvent, so it has to be impossible for this to raise:
+    # a wrong guess costs contrast, an exception costs the whole preview
+    # (and in Krita a dialog saying so, over the page).
+    """Does this style need the dark check? See OL.wants_dark_backdrop.
+
+    A pattern fill is left on the light one: its colours are the pattern's,
+    not the style's, and guessing from a fill nobody set would be worse than
+    the one case it is wrong for.
+    """
+    try:
+        if not hasattr(opts, "get"):
+            return False
+        if opts.get("fill_pattern") or opts.get("fill_pat"):
+            return False
+        # a ring's colour comes through as a QColor or as "#rrggbb",
+        # depending on whether it was set in the UI or read from a style
+        rings = [c for c in (_rgb_of(col) for col, _w in _style_rings(opts))
+                 if c]
+        return OL.wants_dark_backdrop(_rgb_of(opts.get("color")), rings)
+    except Exception:                               # noqa: BLE001
+        return False
+
+
+def _rgb_of(col):
+    """(r, g, b) from a QColor or a #rrggbb string, or None."""
+    if col is None:
+        return None
+    if hasattr(col, "red"):
+        return (col.red(), col.green(), col.blue())
+    try:
+        c = QColor(col)
+        return (c.red(), c.green(), c.blue()) if c.isValid() else None
+    except Exception:                               # noqa: BLE001
+        return None
+
+
+def _paint_checker(p, w, h, dark=False):
+    """The checkerboard behind a preview.
+
+    Light by default, dark when the text would vanish on it - white text on
+    a light check is invisible, and a page lettered in white is an ordinary
+    page, not a corner case.
+    """
+    base, alt = ((0x3C, 0x33) if dark else (0xEE, 0xDB))
+    p.fillRect(0, 0, w, h, QColor(base, base, base))
     tile = 9
     p.setPen(Qt.PenStyle.NoPen)
-    p.setBrush(QColor(0xDB, 0xDB, 0xDB))
+    p.setBrush(QColor(alt, alt, alt))
     y = 0
     row = 0
     while y < h:
         x = (row % 2) * tile
         while x < w:
-            p.fillRect(x, y, tile, tile, QColor(0xDB, 0xDB, 0xDB))
+            p.fillRect(x, y, tile, tile, QColor(alt, alt, alt))
             x += 2 * tile
         y += tile
         row += 1
@@ -5944,7 +5993,7 @@ class ShapeCard(QFrame):
         p.setRenderHint(QPainter.RenderHint.Antialiasing, True)
         p.setRenderHint(QPainter.RenderHint.TextAntialiasing, True)
         w, h = self.width(), self.height()
-        _paint_checker(p, w, h)
+        _paint_checker(p, w, h, dark=_checker_dark(self._o))
 
         o = self._o
         s = self._scale
@@ -6211,11 +6260,84 @@ class TextShapRWidget(QWidget):
                 w, h = float(sel.width()), float(sel.height())
                 if w > 0 and h > 0:
                     kind, rows, spans = self._sel_shape(sel)
+                    if not self._shaped(kind, rows):
+                        # a plain rectangle says nothing about the balloon
+                        # inside it - so look at the page and trace it
+                        got = self._traced_shape(doc, sel)
+                        if got:
+                            kind, rows, spans = got
                     return w, h, True, kind, rows, spans
             except Exception:
                 pass
         return (float(doc.width()), float(doc.height()), True,
                 None, None, None)
+
+    def _traced_shape(self, doc, sel):
+        """The balloon inside a rectangular marquee, as (kind, rows, spans).
+
+        None when there is nothing to trace: a page whose text is still on
+        it, a rectangle over open art, a selection too big to be a balloon.
+        Cached per document and rectangle, because the page has to be read
+        whole for it and a refresh happens on every keystroke.
+        """
+        try:
+            x, y = int(sel.x()), int(sel.y())
+            bw, bh = int(sel.width()), int(sel.height())
+            key = (doc.fileName() or id(doc), x, y, bw, bh)
+            if getattr(self, "_trace_key", None) == key:
+                return self._trace_val
+            self._trace_key = key
+            self._trace_val = None
+            if bw < 16 or bh < 16:
+                return None
+            gray, w, h = grab_gray(doc)
+            if gray is None:
+                return None                     # a format we cannot read
+            poly = BB.contour_in_box(gray, w, h, (x, y, bw, bh))
+            if not poly or len(poly) < 3:
+                return None                     # no rim in there to follow
+            mask = BB.mask_from_poly(poly, x, y, bw, bh)
+            if not mask:
+                return None
+            rows, spans = self._profile_from_mask(mask, bw, bh)
+            if not rows or min(rows) >= self._SHAPED_AT:
+                return None                     # it filled the rectangle
+            self._trace_val = ("round", rows, spans)
+            return self._trace_val
+        except Exception:                       # noqa: BLE001
+            return None                         # never break a refresh
+
+    @classmethod
+    def _profile_from_mask(cls, mask, bw, bh):
+        """The same profile _sel_shape samples, taken from a mask instead of
+        a selection: per band the widest run as a fraction, and the stretch
+        of x that every row of the band shares."""
+        rows, spans = [], []
+        widest = 0.0
+        for i in range(cls._SHAPE_ROWS):
+            y0 = int(i * bh / cls._SHAPE_ROWS)
+            y1 = max(y0 + 1, int((i + 1) * bh / cls._SHAPE_ROWS))
+            lo, hi, wide = 1.0, 0.0, 0.0
+            for y in range(y0, min(y1, bh)):
+                base = y * bw
+                first = last = -1
+                for x in range(bw):
+                    if mask[base + x]:
+                        if first < 0:
+                            first = x
+                        last = x
+                if first < 0:
+                    continue
+                wide = max(wide, (last - first + 1) / float(bw))
+                lo = min(lo, first / float(bw))
+                hi = max(hi, (last + 1) / float(bw))
+            widest = max(widest, wide)
+            rows.append(wide)
+            spans.append((lo, hi) if hi > lo else (0.0, 0.0))
+        if widest <= 0:
+            return None, None
+        # normalised to the widest row, the way _sel_shape reports it
+        return [r / widest for r in rows], spans
 
     #: How many rows of the selection are sampled for its outline profile.
     #: A speech balloon's silhouette is smooth, so a couple of dozen samples
@@ -8858,6 +8980,11 @@ class TyperDocker(DockWidget):
                    self.outline_spin, self.outline2_spin,
                    self.shadow_x_spin, self.shadow_y_spin):
             _w.valueChanged.connect(self._on_style_changed)
+        # Setting the size by hand while the size is being chosen for you
+        # did nothing at all: the automatic size wins, the cards redraw, and
+        # the number you typed is simply not used. Typing one now switches
+        # the automatic off, because that is plainly what it means.
+        self.size_spin.valueChanged.connect(self._on_size_typed)
         for _w in (self.bold_chk, self.italic_chk, self.vertical_chk,
                    self.liga_chk, self.outline_chk, self.shadow_chk):
             _w.toggled.connect(self._on_style_changed)
@@ -15280,6 +15407,34 @@ class TyperDocker(DockWidget):
                      self.outline_spin, self.outline2_spin,
                      self.shadow_x_spin, self.shadow_y_spin):
             spin.valueChanged.connect(lambda *a: self._update_text_preview())
+
+    def _on_size_typed(self, *_a):
+        """A size set BY HAND turns the automatic size off.
+
+        Only when the field has the focus: every preset, every style that
+        is applied and every batched row writes into this box too, and
+        those must not turn anything off behind your back.
+        """
+        sw = getattr(self, "shapr_widget", None)
+        if sw is None or not self._size_change_is_manual():
+            return
+        btn = getattr(sw, "autosize_btn", None)
+        if btn is None or not btn.isChecked():
+            return
+        btn.setChecked(False)           # this re-fits through _reshuffle
+        self._set_status(self._tr("st_size_manual"))
+
+    def _size_change_is_manual(self):
+        """Did the size field change because somebody typed in it?
+
+        The field has the focus then, and does not when a preset or a
+        batched row writes into it. Its own method so a test can answer
+        it: a window that was never shown gives focus to nobody.
+        """
+        try:
+            return bool(self.size_spin.hasFocus())
+        except Exception:                           # noqa: BLE001
+            return False
 
     def _bp_link_active(self):
         """True when a detected BubblR bubble is armed to receive the next
